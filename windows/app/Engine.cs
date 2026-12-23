@@ -31,7 +31,9 @@ namespace Maple
         {
             try
             {
-                if (process == null || process.HasExited) Run();
+                bool died = process != null && process.HasExited;
+                if (process == null || died) Run();
+                if (died) ui.BeginInvoke(new Action(() => Said?.Invoke("exit", null))); // its own message comes too late now
                 input.WriteLine(Json.Write(command));
                 return true;
             }
@@ -69,7 +71,12 @@ namespace Maple
         }
 
         void Raise(Process from, string name, Dictionary<string, object> o) =>
-            ui.BeginInvoke(new Action(() => { if (from == process) Said?.Invoke(name, o); }));
+            ui.BeginInvoke(new Action(() =>
+            {
+                if (from != process) return;
+                if (name == "exit") process = null;
+                Said?.Invoke(name, o);
+            }));
 
         public void Quit()
         {

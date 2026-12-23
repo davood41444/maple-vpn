@@ -82,6 +82,10 @@ func fail(ev string, err error) { say(map[string]any{"ev": ev, "ok": false, "err
 func handle(c command) {
 	switch c.Cmd {
 	case "start":
+		if core.Running() { // the window may ask twice; new settings come after a "stop"
+			say(map[string]any{"ev": "started", "ok": true})
+			return
+		}
 		config, err := core.BuildConfig(c.Dir, core.Choices{Prefer: c.Prefer, LocalSkip: c.Local})
 		if err == nil {
 			err = core.Start(c.Dir, config, nil)
