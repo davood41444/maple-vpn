@@ -1,0 +1,22 @@
+# Lives only in the branch "release-files": publish.sh pushes the signed files there, this turns them into a release and
+# removes the branch again. The apps accept the files because of their signature, not because they come from here.
+name: Release
+on:
+  push:
+    branches: [release-files]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          git clone --quiet --depth 1 --branch release-files "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" files
+          cd files
+          version=$(cat VERSION)
+          gh release delete "v$version" --yes 2>/dev/null || true
+          gh release create "v$version" MapleVPN-* update.json --target main --latest --title "Maple VPN $version" --notes-file NOTES.md
+          gh api -X DELETE "repos/$GH_REPO/git/refs/heads/release-files"

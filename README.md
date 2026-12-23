@@ -1,0 +1,71 @@
+# Maple VPN
+
+A small VPN app for Android and Windows, in English and Persian. It has one button. The app measures every path to your
+own servers while you use it and moves to the fastest one that works, without dropping what you are doing.
+
+You need a link from the person who runs your server. The app does not sell or offer access to any server.
+
+**[فارسی](#فارسی)**
+
+## Install
+
+Get the newest version from [Releases](../../releases/latest).
+
+| Device | File |
+| --- | --- |
+| Android phone (7.0 or newer) | `MapleVPN-<version>.apk` |
+| Older 32-bit Android phone | `MapleVPN-<version>-old-phones.apk` |
+| Windows 10 or 11 (64-bit) | `MapleVPN-<version>.exe` |
+
+After that the app updates itself: it shows a message when a new version is out, and one tap installs it. Every update
+is signed. The app refuses files with another signature, wherever they come from.
+
+## How the path is chosen
+
+* Paths that fail together (same protocol or same server) are one class. The best path of each class gets a short
+  download test, because a path can answer quickly and still be slow.
+* The running path is watched through your real traffic. Frozen connections are noticed within seconds.
+* When a path dies, its connections are closed at once, so apps reconnect over the next path.
+* A phone that is not used sends almost nothing.
+
+The code is in [`engine/smart`](engine/smart).
+
+## Build
+
+You need Go 1.26, the Android SDK and NDK r28, a JDK 21 and the .NET SDK (for the Windows window).
+
+```bash
+export MAPLE_BUILD=/path/to/build-folder
+git clone --depth 1 --branch v1.14.4 https://github.com/SagerNet/sing-box "$MAPLE_BUILD/sing-box"
+export TAGS=$(tr -d '\n' < build-tags.txt)
+bash engine/build.sh all        # engine for both systems, into $MAPLE_BUILD/out
+bash windows/build.sh           # MapleVPN.exe
+(cd android && ./gradlew :app:assembleDebug)
+```
+
+`release.sh` builds the signed files of a release. It needs your own keys in `signing/`.
+
+## What your server has to offer
+
+The link has the form `https://<your server>/s/<secret>`. Below it the app reads `app.json` (the list of paths) and sends
+problem reports to `report`. The format is described in [`engine/core/profile.go`](engine/core/profile.go).
+
+## Licence
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). The engine is built on [sing-box](https://github.com/SagerNet/sing-box)
+(GPL-3.0-or-later). Maple VPN is a separate project: the authors of sing-box did not make it and do not endorse it.
+The font is [Vazirmatn](https://github.com/rastikerdar/vazirmatn) (SIL Open Font License 1.1,
+[text](design/Vazirmatn-OFL.txt)).
+
+## فارسی
+
+<div dir="rtl">
+
+یک برنامهٔ ساده برای اندروید و ویندوز، به فارسی و انگلیسی، با یک دکمه. برنامه همهٔ راه‌های رسیدن به سرور خودتان را هنگام
+استفاده می‌سنجد و خودش به سریع‌ترین راهی می‌رود که کار می‌کند.
+
+برای استفاده باید از کسی که سرور را اداره می‌کند یک لینک گرفته باشید. این برنامه هیچ سروری نمی‌فروشد و در اختیار نمی‌گذارد.
+
+آخرین نسخه را از [این صفحه](../../releases/latest) بگیرید. بعد از آن برنامه خودش خبر نسخهٔ جدید را می‌دهد و با یک لمس نصب می‌کند.
+
+</div>

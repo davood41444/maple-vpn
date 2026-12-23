@@ -1,0 +1,7 @@
+<Project>
+  <!-- Build files can live outside the project: a synchronised folder makes builds slow. -->
+  <PropertyGroup Condition="'$(MAPLE_BUILD)' != ''">
+    <BaseIntermediateOutputPath>$(MAPLE_BUILD)/windows/obj/</BaseIntermediateOutputPath>
+    <OutputPath>$(MAPLE_BUILD)/windows/bin/</OutputPath>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,126 @@
+package core
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseLink(t *testing.T) {
+	const want = "https://panel.example.com/s/AbC_12-xyz456789"
+	for _, text := range []string{
+		want, want + "/", want + "/sub", want + "/sing.json", want + "/app.json", "  " + want + "/sub\n",
+		"سلام، این لینک توست:\n" + want + "/sub\nفقط برای خودت",
+		"sing-box://import-remote-profile?url=https%3A%2F%2Fpanel.example.com%2Fs%2FAbC_12-xyz456789%2Fsing.json#Maple%20VPN",
+		"hiddify://import/" + want + "/sub#name",
+		"hiddify://import/https%3A%2F%2Fpanel.example.com%2Fs%2FAbC_12-xyz456789%2Fsub",
+		"maple://import?url=https%3A%2F%2Fpanel.example.com%2Fs%2FAbC_12-xyz456789",
+		"maple://" + want,
+		`{"url":"https:\/\/panel.example.com\/s\/AbC_12-xyz456789\/sub"}`,
+		"(" + want + ")",
+	} {
+		if got, err := ParseLink(text); err != nil || got != want {
+			t.Errorf("%q -> %q, %v", text, got, err)
+		}
+	}
+	for _, text := range []string{"", "hello", "https://google.com", "http://panel.example.com/s/AbC_12-xyz456789", "https://a.b/s/short", "vless://x@1.2.3.4:443"} {
+		if got, err := ParseLink(text); err == nil {
+			t.Errorf("%q accepted as %q", text, got)
+		}
+	}
+}
+
+func TestReportHidesAddresses(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, logName), []byte("\x1b[31mERROR\x1b[0m dial tcp 203.0.113.7:443: i/o timeout\n"+
+		"ERROR lookup my.private-site.example: no such host\nERROR [2001:db8::1]:443 refused\nWARN outbound/vless[reality]: open www.secret.com:443\n"), 0o600)
+	all := strings.Join(logTail(dir, 10), "\n")
+	for _, secret := range []string{"203.0.113.7", "private-site", "2001:db8", "secret.com", "\x1b"} {
+		if strings.Contains(all, secret) {
+			t.Errorf("%q is still in the report:\n%s", secret, all)
+		}
+	}
+	if !strings.Contains(all, "i/o timeout") || !strings.Contains(all, "outbound/vless[reality]") {
+		t.Errorf("the useful part is gone:\n%s", all)
+	}
+}
+
+func TestUpdateSignature(t *testing.T) {
+	seed := make([]byte, ed25519.SeedSize)
+	seed[0] = 7
+	key := base64.StdEncoding.EncodeToString(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
+	envelope, err := SignUpdate([]byte(`{"code":5,"version":"1.2.0","files":{"windows-x64":{"url":"https://x/y","size":3,"sha256":"00"}}}`), seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, err := verifyUpdate(envelope, key); err != nil || u.Code != 5 || u.Files["windows-x64"].Size != 3 {
+		t.Fatal(u, err)
+	}
+	if _, err = verifyUpdate([]byte(strings.Replace(string(envelope), "1.2.0", "1.2.1", 1)), key); err == nil {
+		t.Error("a changed list was accepted")
+	}
+	other := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	if _, err = verifyUpdate(envelope, other); err == nil {
+		t.Error("a list with another key was accepted")
+	}
+}
+
+func TestDownload(t *testing.T) {
+	content := strings.Repeat("maple leaf ", 50_000)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if agent := r.Header.Get("User-Agent"); agent != "MapleVPN" {
+			t.Errorf("the download server sees %q", agent)
+		}
+		http.ServeContent(w, r, "", testTime, strings.NewReader(content))
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "update.bin")
+	os.WriteFile(path+".part", []byte(content[:100_000]), 0o600) // an interrupted download
+	sumFile := filepath.Join(t.TempDir(), "x")
+	os.WriteFile(sumFile, []byte(content), 0o600)
+	sum, _ := fileSum(sumFile)
+	u := &Update{Files: map[string]UpdateFile{"x": {URL: server.URL, Size: int64(len(content)), SHA256: sum}}}
+	if err := u.Download("x", path); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != content || Progress.Load() != 100 {
+		t.Error("wrong content or progress")
+	}
+	u.Files["x"] = UpdateFile{URL: server.URL, Size: int64(len(content)), SHA256: strings.Repeat("0", 64)}
+	if err := u.Download("x", path+"2"); err == nil {
+		t.Error("a damaged file was accepted")
+	}
+}
+
+var testTime = time.Unix(1_700_000_000, 0)
+
+func TestBuildConfig(t *testing.T) {
+	dir := t.TempDir()
+	p := Profile{Prefer: "de", Local: []string{".ir"}, Config: json.RawMessage(`{"dns":{"rules":[{"query_type":["A"],"server":"fakeip"}]},
+		"outbounds":[{"type":"smart","tag":"auto"},{"type":"direct","tag":"direct"}],
+		"route":{"rules":[{"action":"sniff"},{"protocol":"dns","action":"hijack-dns"},{"protocol":"quic","action":"reject"}]}}`)}
+	b, _ := json.Marshal(p)
+	os.WriteFile(filepath.Join(dir, profileName), b, 0o600)
+	var c struct {
+		DNS   struct{ Rules []map[string]any }
+		Route struct{ Rules []map[string]any }
+		Out   []map[string]any `json:"outbounds"`
+	}
+	text, err := BuildConfig(dir, Choices{LocalSkip: true})
+	if err != nil || json.Unmarshal([]byte(text), &c) != nil {
+		t.Fatal(err, text)
+	}
+	if len(c.DNS.Rules) != 2 || c.DNS.Rules[0]["server"] != "local" || len(c.Route.Rules) != 4 || c.Route.Rules[2]["outbound"] != "direct" || c.Out[0]["prefer"] != "de" {
+		t.Errorf("wrong rules: %s", text)
+	}
+	if text, _ = BuildConfig(dir, Choices{Prefer: "ca"}); strings.Contains(text, ".ir") || !strings.Contains(text, `"prefer":"ca"`) {
+		t.Errorf("the user's choice is ignored: %s", text)
+	}
+}

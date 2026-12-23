@@ -1,0 +1,41 @@
+package org.maplevpn.app
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONObject
+import vpn.maple.mobile.Mobile
+
+data class Account(
+    val name: String, val used: Long, val quota: Long, val expire: Long,
+    val sites: Map<String, Map<String, String>>, val notice: Map<String, String>, val prefer: String, val fetched: Long,
+)
+
+/** The profile behind the user's link. All functions except [load] use the network: call them off the main thread. */
+object Subscription {
+    val account = MutableStateFlow<Account?>(null)
+
+    fun load() {
+        account.value = Mobile.profile().takeIf { it.isNotEmpty() }?.let { parse(JSONObject(it)) }
+    }
+
+    /** Fails with a short code: link, disabled, network or server. True when the connection settings changed. */
+    fun fetch(link: String = Store.link, direct: Boolean = false): Boolean {
+        val answer = JSONObject(Mobile.fetch(link, direct))
+        val now = parse(answer.getJSONObject("profile"))
+        account.value = now
+        if (Store.prefer.isEmpty()) Mobile.prefer(now.prefer)
+        return answer.getBoolean("changed")
+    }
+
+    fun siteName(site: String, language: String = Store.language): String =
+        account.value?.sites?.get(site)?.let { it[language] ?: it["en"] } ?: site
+
+    private fun parse(o: JSONObject): Account {
+        fun texts(x: JSONObject?) = x?.keys()?.asSequence()?.associateWith { x.optString(it) } ?: emptyMap()
+        val sites = o.optJSONObject("sites")
+        return Account(
+            o.optString("name"), o.optLong("used"), o.optLong("quota"), o.optLong("expire"),
+            sites?.keys()?.asSequence()?.associateWith { texts(sites.optJSONObject(it)) } ?: emptyMap(),
+            texts(o.optJSONObject("notice")), o.optString("prefer"), o.optLong("fetched"),
+        )
+    }
+}

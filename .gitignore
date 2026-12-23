@@ -1,0 +1,12 @@
+# signing keys: never publish
+signing/
+# files of one computer
+local.properties
+.gradle/
+build/
+obj/
+bin/
+.idea/
+*.iml
+# test bench that needs files outside this folder
+engine/test/

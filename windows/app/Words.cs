@@ -1,0 +1,219 @@
+using System;
+using System.Globalization;
+using System.Linq;
+
+namespace Maple
+{
+    /// <summary>Every text of the app, in both languages. The phone app says the same things: Words.kt.</summary>
+    abstract class Words
+    {
+        public static Words Of(string language) => language == "fa" ? (Words)new Persian() : new English();
+
+        public bool Rtl;
+
+        // connection
+        public string Off, OffHint, Starting, StartingHint, On, Searching, SearchingHint, Offline, OfflineHint, Stuck, StuckHint;
+        public string Connect, Disconnect, Download, Upload, Duration, TrayHint, OpenWindow, Quit;
+        public abstract string Through(string site);
+
+        // problems
+        public string InstallFailed, UninstallText;
+        public abstract string Problem(string code);
+
+        // link
+        public string Welcome, WelcomeHint, Paste, Next, Checking;
+
+        // strips
+        public string UpdateNow, Installing, GotIt;
+        public abstract string UpdateReady(string version);
+        public abstract string Updating(string percent);
+        public abstract string NearlyUsed(string left);
+        public abstract string EndsSoon(string date);
+
+        // report
+        public string Report, ReportTitle, ReportHint, ReportNote, Send, Sending, Sent, NotSent;
+
+        // paths
+        public string Paths, PathsHint, InUse, Blocked, Slow, Untested, TestAgain, Changes;
+        public abstract string Fastest(string speed);
+        public abstract string Change(string kind, string why, string from, string to);
+
+        // settings
+        public string Settings, Language, Exit, ExitHint, Automatic, StartWithWindows, StartWithWindowsHint, LocalSkip, LocalSkipHint;
+        public string Subscription, ChangeLink, Version, CheckUpdate, UpToDate, NoAnswer, Source, SourceHint, Back, Minimize, CloseWindow;
+        public abstract string Usage(string used, string quota);
+        public abstract string Until(string date);
+
+        public abstract string Digits(string text);
+        public abstract string Date(long unix);
+        protected string[] Sizes;
+        protected string PerSecond, Millis;
+
+        public string Number(long n) => Digits(n.ToString(CultureInfo.InvariantCulture));
+        public string Release(string version) => string.Join(".", version.Split('.').Select(Digits)); // 1.0.2 keeps its dots in Persian
+
+        public string Size(long bytes)
+        {
+            double value = bytes;
+            int i = 0;
+            while (value >= 1000 && i < Sizes.Length - 1) { value /= 1000; i++; }
+            return Digits(value.ToString(i == 0 || value >= 100 ? "0" : "0.0", CultureInfo.InvariantCulture)) + " " + Sizes[i];
+        }
+
+        public string Speed(long perSecond) => (perSecond < 1000 ? Digits("0") + " " + Sizes[1] : Size(perSecond)) + PerSecond;
+        public string Ping(long ms) => Number(ms) + " " + Millis;
+
+        public string Time(long seconds)
+        {
+            var t = TimeSpan.FromSeconds(Math.Max(0, seconds));
+            return Digits(t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}");
+        }
+
+        public string Clock(long unix)
+        {
+            var t = DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime;
+            return Digits($"{t.Hour}:{t.Minute:00}");
+        }
+    }
+
+    class English : Words
+    {
+        public English()
+        {
+            Off = "Off"; OffHint = "Click the leaf to connect";
+            Starting = "Connecting"; StartingHint = "Testing the paths to find the fastest one";
+            On = "Connected"; Searching = "Changing path"; SearchingHint = "That path stopped answering. Trying the others.";
+            Offline = "No internet"; OfflineHint = "Check your Wi-Fi or cable. It connects by itself.";
+            Stuck = "No open path"; StuckHint = "It keeps trying. Another network may work.";
+            Connect = "Connect"; Disconnect = "Disconnect"; Download = "Download"; Upload = "Upload"; Duration = "Connected for";
+            TrayHint = "Maple VPN keeps running here. Click the leaf to open it again."; OpenWindow = "Open"; Quit = "Quit";
+            InstallFailed = "Maple VPN could not be installed."; UninstallText = "Remove Maple VPN from this computer?";
+            Welcome = "Paste your link"; WelcomeHint = "Copy the link you were sent. It starts with https and is only yours.";
+            Paste = "Paste"; Next = "Continue"; Checking = "Checking the link";
+            UpdateNow = "Update"; Installing = "Installing"; GotIt = "Got it";
+            Report = "Report issue"; ReportTitle = "What is wrong?";
+            ReportHint = "The report has the state of the paths and technical errors. It has no websites and no addresses.";
+            ReportNote = "For example: Instagram does not open"; Send = "Send report"; Sending = "Sending report"; Sent = "Report sent";
+            NotSent = "The report was not sent. Try again when you are connected.";
+            Paths = "Paths"; PathsHint = "The app tests these by itself and moves to a faster one when it needs to.";
+            InUse = "In use"; Blocked = "Blocked"; Slow = "Slow"; Untested = "Not tested"; TestAgain = "Test again"; Changes = "Recent changes";
+            Settings = "Settings"; Language = "Language"; Exit = "Exit country"; ExitHint = "Websites see you in this country."; Automatic = "Automatic";
+            StartWithWindows = "Start with Windows"; StartWithWindowsHint = "Connects by itself when you sign in.";
+            LocalSkip = "Iranian sites without the VPN"; LocalSkipHint = "Banks and shops in Iran often refuse a foreign address.";
+            Subscription = "Subscription"; ChangeLink = "Change link"; Version = "Version"; CheckUpdate = "Check for updates";
+            UpToDate = "You have the newest version"; NoAnswer = "The server did not answer";
+            Source = "Open source"; SourceHint = "Free software under GPLv3. It contains sing-box.";
+            Back = "Back"; Minimize = "Minimize"; CloseWindow = "Close";
+            Sizes = new[] { "B", "KB", "MB", "GB", "TB" }; PerSecond = "/s"; Millis = "ms";
+        }
+
+        public override string Through(string site) => "Through " + site;
+
+        public override string Problem(string code)
+        {
+            switch (code)
+            {
+                case "bad": return "This is not a Maple VPN link. Copy the whole link and paste it again.";
+                case "link": return "The server does not know this link. Ask for a new one.";
+                case "disabled": return "This subscription is off or has ended. Tell the person who gave you the link.";
+                case "network": return "The server did not answer. Check your internet and try again.";
+                case "download": return "The update could not be downloaded. Try again.";
+                case "missing": return "A part of the app is missing. A virus scanner may have removed it. Allow Maple VPN there and install it again.";
+                default: return "It could not start. Try again, and send a report if it happens again.";
+            }
+        }
+
+        public override string UpdateReady(string version) => "Version " + version + " is ready";
+        public override string Updating(string percent) => "Downloading, " + percent + "%";
+        public override string NearlyUsed(string left) => left + " of your data is left";
+        public override string EndsSoon(string date) => "Your subscription ends on " + date;
+        public override string Fastest(string speed) => "up to " + speed;
+
+        public override string Change(string kind, string why, string from, string to) =>
+            kind == "down" ? "Lost the connection" :
+            why == "first" ? "Connected through " + to :
+            why == "faster" ? "Moved to " + to + ", it was faster" :
+            why == "slow" ? from + " became slow, moved to " + to :
+            from + " stopped answering, moved to " + to;
+
+        public override string Usage(string used, string quota) => quota == null ? used + " used" : used + " of " + quota + " used";
+        public override string Until(string date) => date == null ? "No end date" : "Until " + date;
+        public override string Digits(string text) => text;
+        public override string Date(long unix) => DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
+    }
+
+    class Persian : Words
+    {
+        public Persian()
+        {
+            Rtl = true;
+            Off = "خاموش"; OffHint = "برای وصل شدن روی برگ کلیک کنید";
+            Starting = "در حال وصل شدن"; StartingHint = "مسیرها را امتحان می‌کند تا سریع‌ترین را پیدا کند";
+            On = "وصل است"; Searching = "در حال عوض کردن مسیر"; SearchingHint = "آن مسیر دیگر جواب نمی‌دهد. مسیرهای دیگر را امتحان می‌کند.";
+            Offline = "اینترنت قطع است"; OfflineHint = "وای‌فای یا کابل را ببینید. خودش وصل می‌شود.";
+            Stuck = "فعلاً هیچ مسیری باز نیست"; StuckHint = "همچنان امتحان می‌کند. شاید با یک اینترنت دیگر باز شود.";
+            Connect = "وصل شدن"; Disconnect = "قطع کردن"; Download = "سرعت دریافت"; Upload = "سرعت ارسال"; Duration = "مدت اتصال";
+            TrayHint = "Maple VPN اینجا کنار ساعت کار می‌کند. برای باز کردنش روی برگ کلیک کنید."; OpenWindow = "باز کردن"; Quit = "خروج";
+            InstallFailed = "Maple VPN نصب نشد."; UninstallText = "Maple VPN از این کامپیوتر پاک شود؟";
+            Welcome = "لینک خود را بچسبانید"; WelcomeHint = "لینکی را که برایتان فرستاده‌اند کپی کنید. با https شروع می‌شود و فقط مال شماست.";
+            Paste = "چسباندن"; Next = "ادامه"; Checking = "در حال بررسی لینک";
+            UpdateNow = "به‌روزرسانی"; Installing = "در حال نصب"; GotIt = "دیدم";
+            Report = "گزارش مشکل"; ReportTitle = "چه مشکلی هست؟";
+            ReportHint = "در گزارش فقط وضعیت مسیرها و خطاهای فنی هست. اسم سایت‌ها و آدرس‌ها در آن نیست.";
+            ReportNote = "مثلاً: اینستاگرام باز نمی‌شود"; Send = "فرستادن گزارش"; Sending = "در حال فرستادن گزارش"; Sent = "گزارش فرستاده شد";
+            NotSent = "گزارش فرستاده نشد. وقتی وصل شدید دوباره امتحان کنید.";
+            Paths = "مسیرها"; PathsHint = "برنامه خودش این‌ها را می‌سنجد و هر وقت لازم باشد به مسیر سریع‌تر می‌رود.";
+            InUse = "در حال استفاده"; Blocked = "بسته"; Slow = "کُند"; Untested = "سنجیده نشده"; TestAgain = "دوباره بسنج"; Changes = "تغییرهای اخیر";
+            Settings = "تنظیمات"; Language = "زبان"; Exit = "کشور خروجی"; ExitHint = "سایت‌ها شما را در این کشور می‌بینند."; Automatic = "خودکار";
+            StartWithWindows = "روشن شدن با ویندوز"; StartWithWindowsHint = "وقتی وارد ویندوز می‌شوید، خودش وصل می‌شود.";
+            LocalSkip = "سایت‌های ایرانی بدون VPN"; LocalSkipHint = "بانک‌ها و فروشگاه‌های ایرانی معمولاً با آدرس خارجی باز نمی‌شوند.";
+            Subscription = "اشتراک"; ChangeLink = "عوض کردن لینک"; Version = "نسخه"; CheckUpdate = "بررسی نسخهٔ جدید";
+            UpToDate = "آخرین نسخه را دارید"; NoAnswer = "سرور جواب نداد";
+            Source = "کد باز"; SourceHint = "نرم‌افزار آزاد با مجوز GPLv3. موتور sing-box در آن است.";
+            Back = "بازگشت"; Minimize = "کوچک کردن"; CloseWindow = "بستن";
+            Sizes = new[] { "بایت", "کیلوبایت", "مگابایت", "گیگابایت", "ترابایت" }; PerSecond = ""; Millis = "میلی‌ثانیه";
+        }
+
+        public override string Through(string site) => "از مسیر " + site;
+
+        public override string Problem(string code)
+        {
+            switch (code)
+            {
+                case "bad": return "این لینک Maple VPN نیست. کل لینک را کپی کنید و دوباره بچسبانید.";
+                case "link": return "سرور این لینک را نمی‌شناسد. یک لینک تازه بگیرید.";
+                case "disabled": return "این اشتراک خاموش یا تمام شده است. به کسی که لینک را داده خبر بدهید.";
+                case "network": return "سرور جواب نداد. اینترنت را ببینید و دوباره امتحان کنید.";
+                case "download": return "نسخهٔ جدید دانلود نشد. دوباره امتحان کنید.";
+                case "missing": return "یک فایل برنامه نیست. شاید آنتی‌ویروس آن را پاک کرده باشد. آنجا به Maple VPN اجازه بدهید و دوباره نصبش کنید.";
+                default: return "روشن نشد. دوباره امتحان کنید و اگر باز هم نشد، گزارش بفرستید.";
+            }
+        }
+
+        public override string UpdateReady(string version) => "نسخهٔ " + version + " آماده است";
+        public override string Updating(string percent) => "در حال دانلود، " + percent + "٪";
+        public override string NearlyUsed(string left) => left + " از حجم شما مانده است";
+        public override string EndsSoon(string date) => "اشتراک شما " + date + " تمام می‌شود";
+        public override string Fastest(string speed) => "سرعت تا " + speed;
+
+        public override string Change(string kind, string why, string from, string to) =>
+            kind == "down" ? "اتصال قطع شد" :
+            why == "first" ? "با " + to + " وصل شد" :
+            why == "faster" ? "به " + to + " رفت، چون سریع‌تر بود" :
+            why == "slow" ? from + " کُند شده بود، به " + to + " رفت" :
+            from + " جواب نمی‌داد، به " + to + " رفت";
+
+        public override string Usage(string used, string quota) => quota == null ? used + " مصرف شده" : used + " از " + quota + " مصرف شده";
+        public override string Until(string date) => date == null ? "بدون تاریخ پایان" : "تا " + date;
+        public override string Digits(string text) => new string(text.Select(c => c >= '0' && c <= '9' ? (char)('۰' + (c - '0')) : c == '.' ? '٫' : c).ToArray());
+
+        static readonly string[] Months = { "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند" };
+
+        public override string Date(long unix)
+        {
+            var t = DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime;
+            var c = new PersianCalendar();
+            return Number(c.GetDayOfMonth(t)) + " " + Months[c.GetMonth(t) - 1] + " " + Number(c.GetYear(t));
+        }
+    }
+}

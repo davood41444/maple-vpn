@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace Maple
+{
+    /// <summary>The settings of this computer, in %LOCALAPPDATA%\Maple VPN\settings.json.</summary>
+    class Store
+    {
+        public string Link = "";
+        public string Language = "";
+        public string Prefer = "";          // exit country, "" = automatic
+        public bool LocalSkip = true;       // Iranian sites around the VPN
+        public bool StartWithWindows = true;
+        public string SeenNotice = "";
+        public bool TrayHintShown;
+        public long UpdateChecked;
+
+        public static string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Maple VPN");
+        public static string EngineFolder => Path.Combine(Folder, "engine");
+        static string FileName => Path.Combine(Folder, "settings.json");
+
+        public static Store Load()
+        {
+            Store s = null;
+            try { s = new JavaScriptSerializer().Deserialize<Store>(File.ReadAllText(FileName, Encoding.UTF8)); }
+            catch (Exception) { }
+            s = s ?? new Store();
+            if (s.Language == "")
+            {
+                bool persian = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fa" || TimeZoneInfo.Local.Id == "Iran Standard Time";
+                s.Language = persian ? "fa" : "en";
+            }
+            return s;
+        }
+
+        public void Save()
+        {
+            Directory.CreateDirectory(Folder);
+            string next = FileName + ".new";
+            File.WriteAllText(next, new JavaScriptSerializer().Serialize(this), new UTF8Encoding(false));
+            if (File.Exists(FileName)) File.Replace(next, FileName, null);
+            else File.Move(next, FileName);
+        }
+    }
+
+    /// <summary>Loose JSON objects, the way the engine sends them.</summary>
+    static class Json
+    {
+        static readonly JavaScriptSerializer Reader = new JavaScriptSerializer { MaxJsonLength = 8 << 20 };
+
+        public static Dictionary<string, object> Parse(string text) => Reader.Deserialize<Dictionary<string, object>>(text);
+        public static string Write(object o) => Reader.Serialize(o);
+
+        public static string Text(this Dictionary<string, object> o, string key) =>
+            o != null && o.TryGetValue(key, out var v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : "";
+
+        public static long Number(this Dictionary<string, object> o, string key) =>
+            o != null && o.TryGetValue(key, out var v) && v != null ? Convert.ToInt64(v, CultureInfo.InvariantCulture) : 0;
+
+        public static bool Flag(this Dictionary<string, object> o, string key) => o != null && o.TryGetValue(key, out var v) && v is bool b && b;
+
+        public static Dictionary<string, object> Object(this Dictionary<string, object> o, string key) =>
+            o != null && o.TryGetValue(key, out var v) ? v as Dictionary<string, object> : null;
+
+        public static IEnumerable<Dictionary<string, object>> List(this Dictionary<string, object> o, string key)
+        {
+            if (o == null || !o.TryGetValue(key, out var v) || !(v is System.Collections.IEnumerable list)) yield break;
+            foreach (var item in list) if (item is Dictionary<string, object> d) yield return d;
+        }
+    }
+}

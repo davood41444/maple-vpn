@@ -1,0 +1,533 @@
+// Package smart is a sing-box outbound that chooses among several tunnels ("paths") by watching the traffic itself.
+//
+// The usual latency test keeps choosing a path that answers quickly but chokes as soon as something is downloaded, which
+// is exactly how filtered networks treat a tunnel they dislike. This outbound instead
+//   - races the paths when it starts or when the phone changes network, then compares real downloads;
+//   - notices within seconds when requests stop being answered, or a download crawls, and compares again;
+//   - starts a second attempt over another path when opening a connection takes too long;
+//   - keeps CDN paths as a last resort (penalty) and can be steered (prefer).
+package smart
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"os"
+	"sort"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/outbound"
+	"github.com/sagernet/sing-box/log"
+	E "github.com/sagernet/sing/common/exceptions"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service"
+	"github.com/sagernet/sing/service/pause"
+)
+
+const Type = "smart"
+
+type PathOptions struct {
+	Tag     string  `json:"tag"`
+	Site    string  `json:"site,omitempty"`    // where the traffic leaves: de, ca ...
+	Class   string  `json:"class,omitempty"`   // paths of one class fail together (same server, same kind of protocol)
+	Probe   string  `json:"probe,omitempty"`   // host:port of our speed-test responder, reached through the path
+	Penalty float64 `json:"penalty,omitempty"` // seconds added to its measured time: keeps a path as a last resort
+}
+
+type Options struct {
+	Paths     []PathOptions `json:"paths"`
+	Prefer    string        `json:"prefer,omitempty"`     // a site or tag to favour while it works
+	StateFile string        `json:"state_file,omitempty"` // remembers the last good path for Wi-Fi and for mobile data
+	PingHosts []string      `json:"ping_hosts,omitempty"` // public pages without content: is an exit online?
+}
+
+const (
+	testBytes  = 160_000 // a full comparison
+	checkBytes = 100_000 // a comparison while the user is waiting; must exceed what a choking network lets through first
+	preferPush = 3.0     // seconds added to the paths that are not preferred
+)
+
+type path struct {
+	PathOptions
+	out adapter.Outbound
+
+	rx, tx atomic.Int64
+	lastRx atomic.Int64 // ms
+
+	// guarded by Smart.mu
+	alive    bool
+	rtt      time.Duration // time to the first answer of a new connection
+	secs     float64       // time for testBytes, 0 = never measured
+	guess    bool          // secs comes from a test that was stopped early
+	seen     time.Time     // last probe result
+	benched  time.Time     // not chosen before this: it went bad recently
+	benchFor time.Duration
+	top      float64 // bytes/s of the fastest real download of the last minutes
+	topAt    time.Time
+}
+
+type Smart struct {
+	outbound.Adapter
+	ctx     context.Context
+	logger  log.ContextLogger
+	manager adapter.OutboundManager
+	network adapter.NetworkManager
+	pause   pause.Manager
+	options Options
+	t0      time.Time
+
+	mu       sync.Mutex
+	paths    []*path
+	active   *path
+	lost     *path // the active path before an outage
+	since    time.Time
+	ready    chan struct{} // closed as long as there is an active path
+	prefer   string
+	state    string // starting, on, searching
+	switches int
+	events   []Event
+	conns    map[*tracked]struct{}
+	raceStop context.CancelFunc // set while a race runs
+	raceGen  int
+	saved    string
+	run      context.Context // ends with the VPN; nil before the start
+	mon      monitor
+
+	wake    chan struct{}
+	parked  atomic.Bool
+	lastUse atomic.Int64
+	probed  atomic.Int64 // bytes spent on tests
+}
+
+func RegisterOutbound(registry *outbound.Registry) {
+	outbound.Register[Options](registry, Type, New)
+}
+
+var (
+	_       adapter.Outbound                = (*Smart)(nil)
+	_       adapter.InterfaceUpdateListener = (*Smart)(nil)
+	current atomic.Pointer[Smart]
+)
+
+// Notify, when set, is called after the active path or the state changed.
+var Notify atomic.Pointer[func()]
+
+func changed() {
+	if f := Notify.Load(); f != nil {
+		go (*f)()
+	}
+}
+
+// Current is the running instance, for the user interface. Nil when the VPN is off.
+func Current() *Smart { return current.Load() }
+
+func New(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options Options) (adapter.Outbound, error) {
+	if len(options.Paths) == 0 {
+		return nil, E.New("missing paths")
+	}
+	if len(options.PingHosts) == 0 {
+		options.PingHosts = []string{"cp.cloudflare.com:80", "www.gstatic.com:80"}
+	}
+	var tags []string
+	for _, p := range options.Paths {
+		tags = append(tags, p.Tag)
+	}
+	return &Smart{
+		Adapter: outbound.NewAdapter(Type, tag, []string{N.NetworkTCP, N.NetworkUDP}, tags),
+		ctx:     ctx, logger: logger, options: options, prefer: options.Prefer,
+		manager: service.FromContext[adapter.OutboundManager](ctx),
+		network: service.FromContext[adapter.NetworkManager](ctx),
+		pause:   service.FromContext[pause.Manager](ctx),
+		t0:      time.Now(), state: "starting",
+		ready: make(chan struct{}), wake: make(chan struct{}, 1), conns: map[*tracked]struct{}{},
+	}, nil
+}
+
+func (s *Smart) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+	switch stage {
+	case adapter.StartStateStart:
+		for i, o := range s.options.Paths {
+			out, loaded := s.manager.Outbound(o.Tag)
+			if !loaded {
+				return E.New("path ", i, " not found: ", o.Tag)
+			}
+			if o.Class == "" {
+				o.Class = o.Tag
+			}
+			s.paths = append(s.paths, &path{PathOptions: o, out: out})
+		}
+	case adapter.StartStateStarted:
+		ctx, cancel := context.WithCancel(s.ctx)
+		s.mu.Lock()
+		s.run = ctx
+		s.mu.Unlock()
+		current.Store(s)
+		scope.Add(func() error {
+			cancel()
+			current.CompareAndSwap(s, nil)
+			return nil
+		})
+		go s.loop(ctx)
+		go s.race(ctx, "start")
+	}
+	return nil
+}
+
+// InterfaceUpdated: Wi-Fi <-> mobile data, or a new Wi-Fi. What worked a moment ago may be blocked here.
+func (s *Smart) InterfaceUpdated(ctx context.Context) {
+	if s.pause != nil && (s.pause.IsDevicePaused() || s.pause.IsNetworkPaused()) {
+		return
+	}
+	s.mu.Lock()
+	run := s.run
+	for _, p := range s.paths {
+		p.alive, p.benched, p.benchFor, p.secs = false, time.Time{}, 0, 0
+	}
+	s.mon = monitor{total: -1}
+	s.mu.Unlock()
+	if run != nil {
+		go s.race(run, "network")
+	}
+}
+
+func (s *Smart) ms() int64 { return time.Since(s.t0).Milliseconds() }
+
+func (p *path) penalty(prefer string) float64 {
+	if prefer != "" && p.Tag != prefer && p.Site != prefer {
+		return p.Penalty + preferPush
+	}
+	return p.Penalty
+}
+
+// cost orders paths: measured seconds plus penalty; unmeasured ones are guessed from their latency.
+func (p *path) cost(prefer string) float64 {
+	c := p.secs
+	if c == 0 {
+		c = 1.2 + 6*p.rtt.Seconds()
+	}
+	return c + p.penalty(prefer)
+}
+
+// alternates: other paths worth trying instead of p, best first.
+// sameSite puts paths with the same exit address first, so that websites do not see the user jump between countries.
+func (s *Smart) alternates(p *path, sameSite bool) []*path {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	var out []*path
+	for _, q := range s.paths {
+		if q != p {
+			out = append(out, q)
+		}
+	}
+	rank := func(q *path) float64 {
+		c := q.cost(s.prefer)
+		if !q.alive {
+			c += 5
+		}
+		if now.Before(q.benched) {
+			c += 20
+		}
+		if p != nil {
+			if sameSite && q.Site != p.Site {
+				c += 10
+			}
+			if q.Class == p.Class {
+				c += 4 // it probably has the same problem
+			}
+		}
+		return c
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	return out
+}
+
+// distinct keeps the best path of each class.
+func distinct(paths []*path, n int) []*path {
+	seen := map[string]bool{}
+	var out []*path
+	for _, p := range paths {
+		if !seen[p.Class] && len(out) < n {
+			seen[p.Class] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// pick returns the active path, waiting for the first one after a start or a complete outage.
+func (s *Smart) pick(ctx context.Context) (*path, error) {
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	for {
+		s.mu.Lock()
+		p, ready := s.active, s.ready
+		s.mu.Unlock()
+		if p != nil {
+			return p, nil
+		}
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-deadline.C:
+			return nil, E.New("no working path yet")
+		}
+	}
+}
+
+func (s *Smart) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	s.touch()
+	p, err := s.pick(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if N.NetworkName(network) == N.NetworkUDP {
+		conn, err := p.out.DialContext(ctx, network, destination)
+		if err != nil {
+			return nil, err
+		}
+		return s.track(conn, p, true, nil), nil
+	}
+	return s.dialTCP(ctx, p, network, destination)
+}
+
+type attempt struct {
+	p      *path
+	conn   net.Conn
+	err    error
+	cancel context.CancelFunc
+}
+
+// dialTCP opens the connection over p; when that fails or takes too long a second and a third path join in, and the
+// first one that is through wins.
+func (s *Smart) dialTCP(ctx context.Context, p *path, network string, destination M.Socksaddr) (net.Conn, error) {
+	results := make(chan attempt, 3)
+	start := func(p *path) {
+		actx, cancel := context.WithCancel(ctx)
+		go func() {
+			conn, err := p.out.DialContext(actx, network, destination)
+			results <- attempt{p, conn, err, cancel}
+		}()
+	}
+	s.mu.Lock()
+	patience := min(max(3*p.rtt+400*time.Millisecond, 900*time.Millisecond), 2500*time.Millisecond)
+	s.mu.Unlock()
+	start(p)
+	running, others := 1, []*path(nil)
+	next := func() bool {
+		if others == nil {
+			others = s.alternates(p, true)
+		}
+		if len(others) == 0 || running >= 3 {
+			return false
+		}
+		start(others[0])
+		others = others[1:]
+		running++
+		return true
+	}
+	timer := time.NewTimer(patience)
+	defer timer.Stop()
+	var firstErr error
+	for pending := 1; pending > 0; {
+		select {
+		case r := <-results:
+			pending--
+			if r.err == nil {
+				if pending > 0 {
+					go func(n int) { // the slower attempts
+						for ; n > 0; n-- {
+							if l := <-results; l.err == nil {
+								l.cancel()
+								l.conn.Close()
+							} else {
+								l.cancel()
+							}
+						}
+					}(pending)
+				}
+				return s.track(r.conn, r.p, false, r.cancel), nil
+			}
+			r.cancel()
+			if ctx.Err() != nil {
+				return nil, r.err
+			}
+			if firstErr == nil {
+				firstErr = r.err
+			}
+			if r.p == p {
+				s.dialLost(p)
+			}
+			if next() {
+				pending++
+			}
+		case <-timer.C:
+			if running == 1 {
+				s.dialLost(p)
+			}
+			if next() {
+				pending++
+				timer.Reset(patience)
+			}
+		}
+	}
+	return nil, firstErr
+}
+
+func (s *Smart) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	s.touch()
+	p, err := s.pick(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := p.out.ListenPacket(ctx, destination)
+	if err != nil {
+		s.dialLost(p)
+		return nil, err
+	}
+	return s.trackPacket(conn, p), nil
+}
+
+// use makes p the active path. cut also closes what is still open on the old one, so that apps reconnect at once
+// instead of hanging; without it, running downloads finish where they started.
+func (s *Smart) use(p *path, why string, cut bool, oldRate, newRate int) {
+	s.mu.Lock()
+	old := s.active
+	if old == p {
+		s.state = "on"
+		s.mu.Unlock()
+		return
+	}
+	s.active, s.since, s.state = p, time.Now(), "on"
+	if old == nil {
+		close(s.ready)
+		old, s.lost = s.lost, nil
+	}
+	if old != nil && old != p {
+		s.switches++
+	}
+	var closers []io.Closer
+	if cut {
+		for t := range s.conns {
+			if t.p != p {
+				closers = append(closers, t.closer)
+			}
+		}
+	}
+	ev := Event{Time: time.Now().Unix(), Kind: "switch", To: p.Tag, Why: why, OldRate: oldRate, NewRate: newRate}
+	if old == p {
+		ev.Kind = "up"
+	} else if old != nil {
+		ev.From = old.Tag
+	}
+	s.addEvent(ev)
+	s.mon.reset()
+	s.mu.Unlock()
+	s.logger.Info("path ", ev.From, " -> ", p.Tag, " (", why, ")")
+	changed()
+	for _, c := range closers {
+		c.Close()
+	}
+}
+
+// bench keeps a path that just went bad out of the choice for a while, longer every time.
+func (s *Smart) bench(p *path) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p.benchFor == 0 || time.Since(p.benched) > 20*time.Minute {
+		p.benchFor = 45 * time.Second
+	} else {
+		p.benchFor = min(p.benchFor*2, 10*time.Minute)
+	}
+	p.benched = time.Now().Add(p.benchFor)
+}
+
+// lose: no path is known to work at the moment. New connections wait in pick() until race() finds one.
+func (s *Smart) lose(why string) {
+	s.mu.Lock()
+	if s.active != nil {
+		s.lost = s.active
+		s.active = nil
+		s.ready = make(chan struct{})
+		if why == "lost" {
+			s.addEvent(Event{Time: time.Now().Unix(), Kind: "down", From: s.lost.Tag})
+		}
+	}
+	s.state = "searching"
+	if why == "start" {
+		s.state = "starting"
+	}
+	s.mu.Unlock()
+	changed()
+}
+
+// SetPrefer steers to a site or a single path ("" = automatic). It stays a preference: a dead path is still left.
+func (s *Smart) SetPrefer(v string) {
+	s.mu.Lock()
+	changed := s.prefer != v
+	s.prefer = v
+	run := s.run
+	s.mu.Unlock()
+	if changed && run != nil {
+		go s.race(run, "prefer")
+	}
+}
+
+// Recheck compares the paths again now (the "find a better path" button).
+func (s *Smart) Recheck() {
+	s.mu.Lock()
+	run := s.run
+	s.mu.Unlock()
+	if run != nil {
+		go s.race(run, "manual")
+	}
+}
+
+// netKind is wifi, cellular, ethernet ..., or "none" when the device has no network at all.
+func (s *Smart) netKind() string {
+	if s.network != nil {
+		if m := s.network.InterfaceMonitor(); m != nil && m.DefaultInterface() == nil {
+			return "none"
+		}
+		if i := s.network.DefaultNetworkInterface(); i != nil {
+			return i.Type.String()
+		}
+	}
+	return "net"
+}
+
+func (s *Smart) loadState() string {
+	if s.options.StateFile == "" {
+		return ""
+	}
+	m := map[string]string{}
+	if b, err := os.ReadFile(s.options.StateFile); err == nil {
+		json.Unmarshal(b, &m)
+	}
+	return m[s.netKind()]
+}
+
+func (s *Smart) saveState(tag string) {
+	if s.options.StateFile == "" {
+		return
+	}
+	kind := s.netKind()
+	if kind == "none" || s.saved == kind+tag {
+		return
+	}
+	s.saved = kind + tag
+	m := map[string]string{}
+	if b, err := os.ReadFile(s.options.StateFile); err == nil {
+		json.Unmarshal(b, &m)
+	}
+	m[kind] = tag
+	if b, err := json.Marshal(m); err == nil {
+		os.WriteFile(s.options.StateFile, b, 0o600)
+	}
+}
