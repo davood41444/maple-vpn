@@ -15,6 +15,9 @@
     <!-- to read the QR code of a link, asked for when it is wanted -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
         android:name="android.hardware.camera.any"
         android:required="false" />
     <!-- to list the apps that may stay outside the VPN -->
