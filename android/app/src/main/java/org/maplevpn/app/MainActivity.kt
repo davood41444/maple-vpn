@@ -245,8 +245,9 @@ private fun MainStrip(mood: Mood, account: Account?, resumed: Int, onUpdate: () 
     val left = account?.takeIf { it.quota > 0 }?.let { (it.quota - it.used).coerceAtLeast(0) }
     val update = offer
     when {
-        progress in 0..100 -> Strip(w.updating(w.number(progress)), mood, null, {})
-        progress > 100 -> Strip(w.installing, mood, null, {})
+        // the hint comes with the download: later the message of Play Protect covers it
+        progress in 0..100 -> Strip(w.updating(w.number(progress)) + "\n" + w.scanHint, mood, null, {})
+        progress > 100 -> Strip(w.installing + "\n" + w.scanHint, mood, null, {})
         update != null -> {
             val notes = update.notes[Store.language] ?: update.notes["en"].orEmpty()
             val text = if (failed.isEmpty()) listOf(w.updateReady(w.release(update.version)), notes).filter { it.isNotEmpty() }.joinToString("\n") else w.problem(failed)

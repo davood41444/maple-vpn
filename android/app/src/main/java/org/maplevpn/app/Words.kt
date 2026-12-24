@@ -49,6 +49,7 @@ abstract class Words {
     abstract val updateNow: String
     abstract fun updating(percent: String): String
     abstract val installing: String
+    abstract val scanHint: String
     abstract val battery: String
     abstract val allow: String
     abstract val later: String
@@ -204,6 +205,7 @@ object English : Words() {
     override val updateNow = "Update"
     override fun updating(percent: String) = "Downloading, $percent%"
     override val installing = "Installing"
+    override val scanHint = "If Google Play Protect shows a message, tap More details, then Install without scanning."
     override val battery = "Let the app keep running when the screen is off, or the phone may cut the connection."
     override val allow = "Allow"
     override val later = "Not now"
@@ -318,6 +320,7 @@ object Persian : Words() {
     override val updateNow = "به‌روزرسانی"
     override fun updating(percent: String) = "در حال دانلود، $percent٪"
     override val installing = "در حال نصب"
+    override val scanHint = "اگر پیام «سپر ایمنی Google Play» آمد، اول «جزئیات بیشتر» و بعد «نصب بدون اسکن» را بزنید."
     override val battery = "اجازه بدهید برنامه با صفحهٔ خاموش هم کار کند، وگرنه شاید گوشی اتصال را قطع کند."
     override val allow = "اجازه می‌دهم"
     override val later = "فعلاً نه"

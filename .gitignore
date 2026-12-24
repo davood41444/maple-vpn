@@ -3,6 +3,7 @@ signing/
 # files of one computer
 local.properties
 .gradle/
+.kotlin/
 build/
 obj/
 bin/
