@@ -150,7 +150,7 @@ class MapleVpnService : VpnService(), Platform {
                     Updates.check()
                 }
             } catch (e: Exception) {
-                if (e.message == "disabled" || e.message == "link") Vpn.problem.value = e.message!!
+                if (e.message in Vpn.refused) Vpn.problem.value = e.message!!
             }
         }
     }

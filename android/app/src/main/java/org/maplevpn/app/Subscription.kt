@@ -22,6 +22,7 @@ object Subscription {
         val answer = JSONObject(Mobile.fetch(link, direct))
         val now = parse(answer.getJSONObject("profile"))
         account.value = now
+        if (Vpn.problem.value in Vpn.refused) Vpn.problem.value = ""
         if (Store.prefer.isEmpty()) Mobile.prefer(now.prefer)
         return answer.getBoolean("changed")
     }

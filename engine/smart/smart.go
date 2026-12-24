@@ -58,6 +58,8 @@ type path struct {
 
 	rx, tx atomic.Int64
 	lastRx atomic.Int64 // ms
+	// ms: when the latest connection was opened that got more than one answer
+	lastGood atomic.Int64
 
 	// guarded by Smart.mu
 	alive    bool
@@ -292,7 +294,7 @@ func (s *Smart) DialContext(ctx context.Context, network string, destination M.S
 		if err != nil {
 			return nil, err
 		}
-		return s.track(conn, p, true, nil), nil
+		return s.track(conn, p, destination, true, nil), nil
 	}
 	return s.dialTCP(ctx, p, network, destination)
 }
@@ -352,7 +354,7 @@ func (s *Smart) dialTCP(ctx context.Context, p *path, network string, destinatio
 						}
 					}(pending)
 				}
-				return s.track(r.conn, r.p, false, r.cancel), nil
+				return s.track(r.conn, r.p, destination, false, r.cancel), nil
 			}
 			r.cancel()
 			if ctx.Err() != nil {
@@ -362,14 +364,14 @@ func (s *Smart) dialTCP(ctx context.Context, p *path, network string, destinatio
 				firstErr = r.err
 			}
 			if r.p == p {
-				s.dialLost(p)
+				s.failed(p, alias(destination), s.ms())
 			}
 			if next() {
 				pending++
 			}
 		case <-timer.C:
 			if running == 1 {
-				s.dialLost(p)
+				s.late(p)
 			}
 			if next() {
 				pending++
@@ -388,7 +390,7 @@ func (s *Smart) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.
 	}
 	conn, err := p.out.ListenPacket(ctx, destination)
 	if err != nil {
-		s.dialLost(p)
+		s.late(p)
 		return nil, err
 	}
 	return s.trackPacket(conn, p), nil

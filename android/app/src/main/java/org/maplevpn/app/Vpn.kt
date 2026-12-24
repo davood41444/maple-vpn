@@ -32,14 +32,19 @@ data class Status(
     val offline: Boolean = false,
     val paths: List<PathInfo> = emptyList(),
     val changes: List<Change> = emptyList(),
+    /** When this was read. Without it a quiet connection would look the same every second and the clock would stand still. */
+    val time: Long = 0,
 )
 
 /** What the screens, the notification and the tile show about the connection. */
 object Vpn {
     val status = MutableStateFlow(Status())
 
-    /** Why the VPN could not start: permission, network, link, disabled, server or engine. */
+    /** Why the VPN could not start, or no path lets it in: permission, network, link, disabled, server or engine. */
     val problem = MutableStateFlow("")
+
+    /** What only the owner of the server can change. */
+    val refused = setOf("link", "disabled")
 
     /** Reads the state of the engine. [changes] also asks for the list of recent path changes. */
     fun refresh(changes: Boolean = false): Status {
@@ -49,6 +54,7 @@ object Vpn {
         } else {
             parse(JSONObject(Mobile.status(changes)), changes, before)
         }
+        if (now.phase == Phase.On && before.phase != Phase.On && problem.value in refused) problem.value = "" // it lets us in again
         status.value = now
         return now
     }
@@ -88,6 +94,7 @@ object Vpn {
                 val e = events!!.getJSONObject(i)
                 Change(e.optLong("t"), e.optString("k"), e.optString("from"), e.optString("to"), e.optString("why"))
             }.reversed(),
+            time = System.currentTimeMillis() / 1000,
         )
     }
 

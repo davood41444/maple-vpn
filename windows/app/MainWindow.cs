@@ -253,12 +253,16 @@ namespace Maple
             SetPhase(state == "on" ? Phase.On : state == "searching" ? Phase.Searching : Phase.Starting);
         }
 
+        /// <summary>The panel does not know the link or has switched the subscription off.</summary>
+        bool Refused => problem == "link" || problem == "disabled";
+
         void Fetched(bool ok, Dictionary<string, object> o)
         {
             string error = o.Text("error"), tag = o.Text("tag");
             if (ok)
             {
                 account = o.Object("profile");
+                if (Refused) problem = "";
                 if (store.Prefer == "") engine.Send(new { cmd = "prefer", prefer = Prefer });
             }
             if (tag == "link") LinkAnswer(ok ? "" : error);
@@ -290,6 +294,7 @@ namespace Maple
             {
                 bool looking = next == Phase.Starting || next == Phase.Searching;
                 if (looking && (phase == Phase.Off || phase == Phase.On)) searchingSince = DateTime.UtcNow;
+                if (next == Phase.On && Refused) problem = ""; // it lets us in again
                 if (next == Phase.Off) { (offline, downRate, upRate, down, up) = (false, 0, 0, 0, 0); paths.Clear(); changes.Clear(); water.Clear(); }
                 phase = next;
                 look.Set(phase);
@@ -569,7 +574,7 @@ namespace Maple
                 state.Text = stuck ? w.Stuck : StateText;
                 hint.Text = phase == Phase.Off ? problem == "" ? w.OffHint : w.Problem(problem)
                     : phase == Phase.On ? w.Through(SiteName(site)) + (ping > 0 ? " · " + w.Ping(ping) : "")
-                    : offline ? w.OfflineHint : stuck ? w.StuckHint : phase == Phase.Starting ? w.StartingHint : w.SearchingHint;
+                    : offline ? w.OfflineHint : Refused ? w.Problem(problem) : stuck ? w.StuckHint : phase == Phase.Starting ? w.StartingHint : w.SearchingHint;
                 var (text, action, click) = Strip();
                 strip.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
                 if (text == shownStrip) return;

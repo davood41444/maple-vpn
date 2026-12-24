@@ -23,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +37,7 @@ import kotlinx.coroutines.delay
 import org.maplevpn.app.Phase
 import org.maplevpn.app.Status
 import org.maplevpn.app.Subscription
+import org.maplevpn.app.Vpn
 
 @Composable
 fun Home(
@@ -111,6 +111,7 @@ private fun Words(status: Status, problem: String, mood: Mood) {
         status.phase == Phase.Off -> if (problem.isEmpty()) w.offHint else w.problem(problem)
         status.phase == Phase.On -> w.through(Subscription.siteName(status.site)) + if (status.ping > 0) " · " + w.ping(status.ping) else ""
         status.offline -> w.offlineHint
+        problem in Vpn.refused -> w.problem(problem)
         stuck -> w.stuckHint
         status.phase == Phase.Starting -> w.startingHint
         else -> w.searchingHint
@@ -124,14 +125,12 @@ private fun Words(status: Status, problem: String, mood: Mood) {
 @Composable
 private fun Figures(status: Status, rate: Rates, mood: Mood) {
     val w = LocalWords.current
-    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
-    LaunchedEffect(status) { now = System.currentTimeMillis() / 1000 }
     // the place stays reserved, so that nothing jumps when the connection is there
     Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 18.dp).heightIn(min = 50.dp), Arrangement.spacedBy(12.dp)) {
         if (status.phase != Phase.On) return@Row
         Figure(w.download, w.speed(rate.down), mood, Modifier.weight(1.2f))
         Figure(w.upload, w.speed(rate.up), mood, Modifier.weight(1.2f))
-        Figure(w.duration, w.time(now - status.started), mood, Modifier.weight(1f))
+        Figure(w.duration, w.time(status.time - status.started), mood, Modifier.weight(1f))
     }
 }
 

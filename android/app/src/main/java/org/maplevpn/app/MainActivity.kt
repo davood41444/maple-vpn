@@ -126,7 +126,7 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
             }
             while (true) {
                 withContext(Dispatchers.Default) { Vpn.refresh() }
-                delay(1000)
+                delay(1000 - System.currentTimeMillis() % 1000) // on the second, so that the clock never skips one
             }
         }
     }

@@ -2,6 +2,7 @@ package smart
 
 import (
 	"context"
+	"hash/maphash"
 	"io"
 	"net"
 	"sync/atomic"
@@ -17,6 +18,8 @@ type tracked struct {
 	p      *path
 	closer io.Closer
 	udp    bool
+	to     uint64 // tells destinations apart, see alias
+	born   int64  // ms
 
 	rx, lastWrite     atomic.Int64
 	askedAt, askedLen atomic.Int64 // first request that is still unanswered, and how much was sent since
@@ -31,6 +34,11 @@ type tracked struct {
 	excused int64 // askedAt of a request that a check already found harmless (long polls)
 }
 
+var seed = maphash.MakeSeed()
+
+// alias is a number that stands for a website until the app is closed. It cannot be turned back into a name.
+func alias(destination M.Socksaddr) uint64 { return maphash.String(seed, destination.AddrString()) }
+
 func (s *Smart) add(t *tracked) {
 	s.mu.Lock()
 	s.conns[t] = struct{}{}
@@ -44,9 +52,11 @@ func (s *Smart) remove(t *tracked) {
 }
 
 func (s *Smart) onRead(t *tracked, n int64) {
+	if t.askedAt.Swap(0) != 0 && t.rx.Load() > 0 && t.p.lastGood.Load() < t.born {
+		t.p.lastGood.Store(t.born) // more than the first answer: not only the greeting got through
+	}
 	t.rx.Add(n)
 	t.p.rx.Add(n)
-	t.askedAt.Store(0)
 	t.p.lastRx.Store(s.ms())
 	s.touch()
 }
@@ -76,6 +86,12 @@ func (t *tracked) waiting(now int64) bool {
 	return now-t.lastWrite.Load() >= 2*answerTime // an upload: it only counts once it stops moving
 }
 
+// cut: it ended although a request was still unanswered, so either its owner gave up or the path does not let it through.
+// The goodbye of TLS is no request; it is short.
+func (t *tracked) cut() bool {
+	return !t.udp && t.askedAt.Load() != 0 && (t.rx.Load() == 0 || t.askedLen.Load() >= 200)
+}
+
 type trackedConn struct {
 	*bufio.CounterConn
 	s      *Smart
@@ -84,8 +100,8 @@ type trackedConn struct {
 	closed atomic.Bool
 }
 
-func (s *Smart) track(conn net.Conn, p *path, udp bool, cancel context.CancelFunc) net.Conn {
-	t := &tracked{p: p, closer: conn, udp: udp}
+func (s *Smart) track(conn net.Conn, p *path, destination M.Socksaddr, udp bool, cancel context.CancelFunc) net.Conn {
+	t := &tracked{p: p, closer: conn, udp: udp, to: alias(destination), born: s.ms()}
 	c := &trackedConn{s: s, t: t, cancel: cancel, CounterConn: bufio.NewCounterConn(conn,
 		[]N.CountFunc{func(n int64) { s.onRead(t, n) }}, []N.CountFunc{func(n int64) { s.onWrite(t, n) }})}
 	s.add(t)
@@ -95,6 +111,9 @@ func (s *Smart) track(conn net.Conn, p *path, udp bool, cancel context.CancelFun
 func (c *trackedConn) Close() error {
 	if c.closed.CompareAndSwap(false, true) {
 		c.s.remove(c.t)
+		if c.t.cut() {
+			c.s.failed(c.t.p, c.t.to, c.t.born)
+		}
 		if c.cancel != nil {
 			defer c.cancel()
 		}

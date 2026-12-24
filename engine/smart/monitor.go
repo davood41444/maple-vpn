@@ -19,6 +19,7 @@ const (
 	solo       = 1200 * time.Millisecond // a healthy path passes the check in this time and the others need no test
 	settle     = 3 * time.Minute         // between two switches that only make things faster
 	trialTime  = 8 * time.Second         // no test takes longer
+	inARow     = 3                       // so many different websites in a row came to nothing: do not believe the test
 )
 
 // Event is one line of the history shown in the app and sent with a problem report. It never names a website.
@@ -39,6 +40,8 @@ func (s *Smart) addEvent(e Event) { // under mu
 	}
 }
 
+type miss struct{ born, at int64 } // when it was opened and when it ended, in ms
+
 // monitor is what the watcher knows about the active path. Guarded by Smart.mu.
 type monitor struct {
 	total    int64
@@ -48,17 +51,20 @@ type monitor struct {
 	goodAt   time.Time
 	losses   int
 	lossAt   time.Time
+	bad      map[uint64]miss // connections that came to nothing lately, the last one for each destination
 	checking bool
 
-	hardNext, softNext, fullNext    time.Time
+	softNext, fullNext              time.Time
 	hardPause, softPause, fullPause time.Duration
-	softAt                          time.Time
+	hardAt, softAt                  time.Time
 	hardMark, fullMark              int64
+	doubtNext                       time.Time
+	doubtPause                      time.Duration
 }
 
 func (m *monitor) reset() { // the active path changed
-	m.total, m.n, m.recent, m.losses, m.goodAt = -1, 0, 0, 0, time.Time{}
-	m.hardNext, m.hardPause = time.Time{}, 0
+	m.total, m.n, m.recent, m.losses, m.bad, m.goodAt = -1, 0, 0, 0, nil, time.Time{}
+	m.hardAt, m.hardPause = time.Time{}, 0
 	if next := time.Now().Add(8 * time.Second); m.softNext.Before(next) {
 		m.softNext = next // let it settle first
 	}
@@ -83,15 +89,19 @@ func (m *monitor) rate() float64 {
 	return float64(sum) / (float64(len(m.window)) * tick.Seconds())
 }
 
-// hardDone: the path answered. While it carries real traffic the next check may come soon; a phone that only polls for
-// messages must not cost anything.
-func (m *monitor) hardDone() {
+// hardReady: may the path be checked again? While it carries real traffic the next check may come soon; a phone that only
+// polls for messages must not cost anything.
+func (m *monitor) hardReady(now time.Time) bool {
 	if m.total-m.hardMark > 100_000 {
 		m.hardPause = 0
 	}
-	m.hardMark = m.total
+	return now.Sub(m.hardAt) > max(m.hardPause, 3*time.Second)
+}
+
+// hardDone: the path answered.
+func (m *monitor) hardDone() {
+	m.hardAt, m.hardMark = time.Now(), m.total
 	m.hardPause = min(max(m.hardPause*2, 3*time.Second), time.Minute)
-	m.hardNext = time.Now().Add(m.hardPause)
 }
 
 func (m *monitor) softDone() {
@@ -161,7 +171,7 @@ func (s *Smart) watch(ctx context.Context) {
 	if r := m.rate(); m.n >= len(m.window) && (r > p.top || time.Since(p.topAt) > topAge) {
 		p.top, p.topAt = r, time.Now()
 	}
-	waiting, silent, short, stream := 0, 0, 0, false
+	waiting, silent, large, short, stream := 0, 0, 0, 0, false
 	for t := range s.conns {
 		rx := t.rx.Load()
 		t.busy <<= 1
@@ -179,8 +189,11 @@ func (s *Smart) watch(ctx context.Context) {
 			t.markRx, t.markAt = rx, now
 			if t.burst > 0 && now-t.burstAt < 12_000 { // finished, or cut off in the middle?
 				silent++
-				if t.burst >= 8_000 && t.burst < healthy {
-					short++
+				if t.burst >= 8_000 {
+					large++
+					if t.burst < healthy {
+						short++
+					}
 				}
 			}
 		} else if rx-t.markRx >= healthy {
@@ -204,7 +217,7 @@ func (s *Smart) watch(ctx context.Context) {
 		m.losses = 0
 	}
 	switch {
-	case (m.losses >= 2 || waiting+silent >= 2 && quiet >= 2500 || waiting >= 1 && quiet >= 5000) && clock.After(m.hardNext):
+	case (m.losses >= 2 || waiting+silent >= 2 && quiet >= 2500 || waiting+large >= 1 && quiet >= 4000) && m.hardReady(clock):
 		m.checking = true
 		go s.checked(ctx, func() { s.verify(ctx, p, waiting+short) })
 	case stream && m.n >= len(m.window) && m.rate() < slowRate && clock.After(m.softNext):
@@ -223,8 +236,8 @@ func (s *Smart) checked(ctx context.Context, check func()) {
 	s.mu.Unlock()
 }
 
-// dialLost: opening a connection over p failed or takes much longer than usual.
-func (s *Smart) dialLost(p *path) {
+// late: opening a connection over p takes much longer than usual. Twice in a short time is reason enough for a check.
+func (s *Smart) late(p *path) {
 	s.mu.Lock()
 	if p == s.active {
 		s.mon.losses++
@@ -233,13 +246,50 @@ func (s *Smart) dialLost(p *path) {
 	s.mu.Unlock()
 }
 
+// failed: the connection could not be opened, or it ended although it still waited for an answer.
+func (s *Smart) failed(p *path, to uint64, born int64) {
+	s.late(p)
+	s.mu.Lock()
+	if p == s.active {
+		if s.mon.bad == nil {
+			s.mon.bad = map[uint64]miss{}
+		}
+		s.mon.bad[to] = miss{born, s.ms()}
+	}
+	s.mu.Unlock()
+}
+
+// hopeless: p answers our small check, but one website after the other came to nothing and none that was tried later
+// worked. Whatever is wrong, this path is no use to the user. When the next one does no better it was not the path's
+// fault, so the pause until the next such decision grows.
+func (s *Smart) hopeless(p *path) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, now, clock := &s.mon, s.ms(), time.Now()
+	for to, last := range m.bad {
+		if last.born <= p.lastGood.Load() || now-last.at > 60_000 {
+			delete(m.bad, to)
+		}
+	}
+	if len(m.bad) < inARow || clock.Before(m.doubtNext) {
+		return false
+	}
+	if clock.Sub(m.doubtNext) > time.Hour {
+		m.doubtPause = 0
+	}
+	m.doubtPause = min(max(m.doubtPause*3, 2*time.Minute), 30*time.Minute)
+	m.doubtNext = clock.Add(m.doubtPause)
+	return true
+}
+
 func (s *Smart) isActive(p *path) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.active == p && s.raceStop == nil
 }
 
-// verify: requests hang. Is the path dead, or is it just a website (or a long poll) that takes its time?
+// verify: requests hang or connections end without an answer. Is the path dead, or is it just a website (or a long poll)
+// that takes its time?
 func (s *Smart) verify(ctx context.Context, p *path, stuck int) {
 	ctx, cancel := context.WithTimeout(ctx, 4500*time.Millisecond)
 	defer cancel()
@@ -261,7 +311,7 @@ func (s *Smart) verify(ctx context.Context, p *path, stuck int) {
 	patience := time.NewTimer(2 * time.Second)
 	defer others.Stop()
 	defer patience.Stop()
-	pending, asked, over := 1, false, false
+	pending, asked, over, why := 1, false, false, "dead"
 	var found []*path
 	for {
 		if over && len(found) > 0 {
@@ -275,13 +325,15 @@ func (s *Smart) verify(ctx context.Context, p *path, stuck int) {
 			s.mu.Unlock()
 			if s.isActive(p) {
 				s.bench(p)
-				s.use(best, "dead", true, 0, 0)
+				s.use(best, why, true, 0, 0)
 				go s.rank(s.run, false)
 			}
 			return
 		}
-		if pending == 0 && asked { // nothing at all works
-			if s.isActive(p) {
+		if pending == 0 && asked || ctx.Err() != nil {
+			if why == "stuck" { // nothing else works at all: better this one than none
+				s.alright(p, stuck)
+			} else if s.run.Err() == nil && s.isActive(p) {
 				go s.race(s.run, "lost")
 			}
 			return
@@ -291,8 +343,11 @@ func (s *Smart) verify(ctx context.Context, p *path, stuck int) {
 			pending--
 			if a.p == p {
 				if a.err == nil {
-					s.alright(p, stuck)
-					return
+					if !s.hopeless(p) {
+						s.alright(p, stuck)
+						return
+					}
+					why = "stuck"
 				}
 				over = true
 				others.Reset(0)
@@ -310,10 +365,6 @@ func (s *Smart) verify(ctx context.Context, p *path, stuck int) {
 		case <-patience.C:
 			over = true
 		case <-ctx.Done():
-			if s.run.Err() == nil && s.isActive(p) {
-				go s.race(s.run, "lost")
-			}
-			return
 		}
 	}
 }
@@ -357,6 +408,7 @@ func (s *Smart) compare(ctx context.Context, p *path, why string) {
 	finished := make(chan *trial, 4)
 	base, start := p.rx.Load(), time.Now()
 	own := s.try(ctx, p, checkBytes, finished)
+	trials := []*trial{own}
 	left, joined := 1, false
 	s.mu.Lock()
 	prefer, recently := s.prefer, time.Since(s.since) < settle
@@ -365,6 +417,13 @@ func (s *Smart) compare(ctx context.Context, p *path, why string) {
 	defer step.Stop()
 	var best *trial
 	mine := 0.0 // seconds for testBytes on the active path, counting the user's own bytes too
+	came, last := base, start
+	var search chan struct{} // closed when verify is through
+	defer func() {
+		if search != nil {
+			<-search
+		}
+	}()
 	for {
 		select {
 		case t := <-finished:
@@ -381,6 +440,13 @@ func (s *Smart) compare(ctx context.Context, p *path, why string) {
 		}
 		elapsed := time.Since(start)
 		got := own.got.Load() + p.rx.Load() - base
+		sum := p.rx.Load()
+		for _, t := range trials {
+			sum += t.got.Load()
+		}
+		if sum > came {
+			came, last = sum, time.Now()
+		}
 		if mine == 0 && own.got.Load() >= checkBytes/2 && got >= checkBytes {
 			mine = s.scaled(p, elapsed, got)
 			s.mu.Lock()
@@ -397,10 +463,10 @@ func (s *Smart) compare(ctx context.Context, p *path, why string) {
 			if elapsed < solo && left > 0 {
 				continue
 			}
-			joined = true
+			joined, last = true, time.Now()
 			for _, q := range distinct(s.alternates(p, false), 2) {
 				if q.Probe != "" {
-					s.try(ctx, q, checkBytes, finished)
+					trials = append(trials, s.try(ctx, q, checkBytes, finished))
 					left++
 				}
 			}
@@ -428,6 +494,14 @@ func (s *Smart) compare(ctx context.Context, p *path, why string) {
 			}
 		} else if mine != 0 && elapsed.Seconds() > solo.Seconds()+mine {
 			return // whoever is not there by now is not faster
+		} else if search == nil && time.Since(last) > 3*solo/2 { // not slow but gone, and the others with it: ask all paths
+			search = make(chan struct{})
+			go func() {
+				s.verify(s.run, p, 0)
+				close(search)
+			}()
+		} else if search != nil && !s.isActive(p) {
+			return
 		}
 		if ctx.Err() != nil || left == 0 {
 			if best == nil && mine == 0 && got < 4_000 && s.run.Err() == nil && s.isActive(p) {

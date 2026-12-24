@@ -55,6 +55,7 @@ type lane struct {
 	dead             atomic.Bool
 	freeze           atomic.Int64 // each connection stops after this many bytes, 0 = never
 	noProbe, offline atomic.Bool
+	refuse           atomic.Int64 // ends each connection at this request, 0 = never
 	band             limiter
 	access           *limiter
 	served           atomic.Int64
@@ -100,9 +101,9 @@ func (l *lane) serve(c net.Conn, d M.Socksaddr) {
 	defer c.Close()
 	r := bufio.NewReader(c)
 	sent := int64(0)
-	for {
+	for nr := int64(1); ; nr++ {
 		req, err := http.ReadRequest(r)
-		if err != nil {
+		if at := l.refuse.Load(); err != nil || at > 0 && nr >= at && !strings.HasPrefix(d.String(), "chat.") {
 			return
 		}
 		probe := strings.HasPrefix(d.String(), "10.")
@@ -257,6 +258,91 @@ func TestDeadPath(t *testing.T) {
 	}
 }
 
+// A whole server goes away while a slow download runs: that looks slow at first, and comparing speeds must not hold up the
+// search for a path that works.
+func TestDeathOfASlowServer(t *testing.T) {
+	t.Parallel()
+	a, a2, a3, b := newLane("de-a", 60, 9e4), newLane("de-b", 80, 9e4), newLane("de-c", 90, 9e4), newLane("mt-d", 200, 9e4)
+	s := setup(t, a, a2, a3, b)
+	until(t, 5*time.Second, "start", func() bool { return s.current() != nil })
+	time.Sleep(12 * time.Second)
+	s.mu.Lock()
+	s.active, s.mon.softNext = s.paths[0], time.Time{}
+	s.mu.Unlock()
+	stop := make(chan struct{})
+	defer close(stop)
+	surf(s, 200_000, stop)
+	time.Sleep(3 * time.Second)
+	for _, l := range []*lane{a, a2, a3} {
+		l.dead.Store(true)
+	}
+	until(t, 9*time.Second, "left the dead server", func() bool { return s.tag() == "mt-d" })
+}
+
+// A video comes over a single connection. When the path dies in the middle of it, nobody asks for anything new for a while:
+// the player only waits.
+func TestDeathDuringOneDownload(t *testing.T) {
+	t.Parallel()
+	a, b := newLane("de-a", 60, 3e5), newLane("mt-b", 100, 2e5)
+	s := setup(t, a, b)
+	until(t, 5*time.Second, "start", func() bool { return s.tag() == "de-a" })
+	time.Sleep(4 * time.Second)
+	go page(s, 5_000_000, time.Minute)
+	time.Sleep(3 * time.Second)
+	a.dead.Store(true)
+	until(t, 8*time.Second, "left the path that died", func() bool { return s.tag() == "mt-b" })
+}
+
+// Someone looks at one picture after the other over a single connection, with pauses. Each pause could be a dead path;
+// finding out must cost next to nothing.
+func TestPausesAreCheap(t *testing.T) {
+	t.Parallel()
+	a, b := newLane("de-a", 60, 3e6), newLane("mt-b", 90, 2e6)
+	s := setup(t, a, b)
+	until(t, 5*time.Second, "start", func() bool { return s.tag() == "de-a" })
+	time.Sleep(4 * time.Second)
+	tests, seen := s.probed.Load(), a.served.Load()
+	c, err := s.DialContext(s.run, "tcp", M.ParseSocksaddr("site.test:443"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r := bufio.NewReader(c)
+	for range 6 {
+		fmt.Fprint(c, "GET /page/60000 HTTP/1.1\r\nHost: x\r\n\r\n")
+		resp, err := http.ReadResponse(r, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		time.Sleep(6 * time.Second)
+	}
+	st := s.Status(false)
+	t.Logf("tests %d KB for %d KB, switches %d", (st.Tests-tests)/1000, (a.served.Load()-seen)/1000, st.Switches)
+	if st.Path != "de-a" || st.Tests-tests > 25_000 {
+		t.Fatal("too nervous")
+	}
+}
+
+// Many harmless alarms make the checks rare. They must not hide a path that dies while it is in use.
+func TestDeathAfterFalseAlarms(t *testing.T) {
+	t.Parallel()
+	a, b := newLane("de-a", 60, 3e6), newLane("mt-b", 100, 8e5)
+	s := setup(t, a, b)
+	until(t, 5*time.Second, "start", func() bool { return s.tag() == "de-a" })
+	time.Sleep(4 * time.Second)
+	s.mu.Lock()
+	s.mon.hardPause = time.Minute
+	s.mon.hardDone()
+	s.mu.Unlock()
+	stop := make(chan struct{})
+	defer close(stop)
+	surf(s, 40_000, stop)
+	time.Sleep(4 * time.Second)
+	a.dead.Store(true)
+	until(t, 7*time.Second, "left the dead path", func() bool { return s.tag() == "mt-b" })
+}
+
 func TestSlowDownload(t *testing.T) {
 	t.Parallel()
 	a, b := newLane("de-a", 60, 3e6), newLane("mt-b", 120, 8e5)
@@ -362,6 +448,117 @@ func TestExitWithoutInternet(t *testing.T) {
 	a.offline.Store(true)
 	a2.offline.Store(true)
 	until(t, 9*time.Second, "left the exit without internet", func() bool { return s.tag() == "mt-b" })
+}
+
+// The server does not know the user (any more), or something on the way ends each connection after its first packet.
+func TestPathThatRefuses(t *testing.T) {
+	t.Parallel()
+	a, b := newLane("de-a", 60, 3e6), newLane("mt-b", 120, 2e6)
+	s := setup(t, a, b)
+	until(t, 5*time.Second, "start", func() bool { return s.tag() == "de-a" })
+	time.Sleep(4 * time.Second)
+	stop := make(chan struct{})
+	defer close(stop)
+	worst := surf(s, 20_000, stop)
+	time.Sleep(2 * time.Second)
+	a.refuse.Store(1)
+	until(t, 5*time.Second, "left the path that refuses", func() bool { return s.tag() == "mt-b" })
+	time.Sleep(2 * time.Second)
+	t.Logf("longest time without a page: %.1f s", worst().Seconds())
+	b.refuse.Store(1)
+	until(t, 12*time.Second, "noticed that nobody lets it in", func() bool { return s.Status(false).State == "searching" })
+}
+
+// talk keeps opening four websites the way apps do: first the greeting, then a request on the same connection.
+func talk(s *Smart) {
+	for i := range 4 {
+		go func() {
+			for s.run.Err() == nil {
+				if c, err := s.DialContext(s.run, "tcp", M.ParseSocksaddr(fmt.Sprintf("site%d.test:443", i))); err == nil {
+					r := bufio.NewReader(c)
+					for _, n := range []int{3000, 20_000} {
+						fmt.Fprintf(c, "GET /page/%d HTTP/1.1\r\nHost: x\r\nCookie: %0200d\r\n\r\n", n, 0)
+						resp, err := http.ReadResponse(r, nil)
+						if err != nil {
+							break
+						}
+						io.Copy(io.Discard, resp.Body)
+					}
+					c.Close()
+				}
+				time.Sleep(300 * time.Millisecond)
+			}
+		}()
+	}
+}
+
+// The way in looks fine, but the connection ends as soon as the app has said hello to the website and asks for something.
+func TestPathThatCuts(t *testing.T) {
+	t.Parallel()
+	a, b := newLane("de-a", 60, 3e6), newLane("mt-b", 120, 2e6)
+	s := setup(t, a, b)
+	until(t, 5*time.Second, "start", func() bool { return s.tag() == "de-a" })
+	time.Sleep(4 * time.Second)
+	go func() { // a chat that has been open for long goes on and must not hide the trouble
+		c, err := s.DialContext(s.run, "tcp", M.ParseSocksaddr("chat.test:443"))
+		if err != nil {
+			return
+		}
+		for r := bufio.NewReader(c); s.run.Err() == nil; time.Sleep(500 * time.Millisecond) {
+			fmt.Fprint(c, "GET /page/200 HTTP/1.1\r\nHost: x\r\n\r\n")
+			if resp, err := http.ReadResponse(r, nil); err == nil {
+				io.Copy(io.Discard, resp.Body)
+			}
+		}
+	}()
+	time.Sleep(time.Second)
+	a.refuse.Store(2) // our own tests are one request each: they find nothing wrong
+	talk(s)
+	until(t, 8*time.Second, "left the path that cuts", func() bool { return s.tag() == "mt-b" })
+	b.refuse.Store(2) // now it is everywhere the same, so moving about would not help
+	time.Sleep(20 * time.Second)
+	if n := s.Status(false).Switches; n > 2 {
+		t.Fatal(n, " switches")
+	}
+}
+
+// The only path that is left does not let everything through. Dropping it as well would help nobody.
+func TestNothingBetter(t *testing.T) {
+	t.Parallel()
+	a, b := newLane("de-a", 60, 3e6), newLane("mt-b", 120, 2e6)
+	b.dead.Store(true)
+	s := setup(t, a, b)
+	until(t, 5*time.Second, "start", func() bool { return s.tag() == "de-a" })
+	time.Sleep(10 * time.Second)
+	a.refuse.Store(2)
+	talk(s)
+	for end := time.Now().Add(14 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if st := s.Status(false); st.State != "on" {
+			t.Fatal("gave up the only path: ", st.State)
+		}
+	}
+}
+
+// Connections that the app itself gives up, or that a website never answers, are not the path's fault.
+func TestUnansweredByTheWebsite(t *testing.T) {
+	t.Parallel()
+	a, b := newLane("de-a", 60, 3e6), newLane("mt-b", 90, 2e6)
+	s := setup(t, a, b)
+	until(t, 5*time.Second, "start", func() bool { return s.tag() == "de-a" })
+	time.Sleep(4 * time.Second)
+	tests := s.probed.Load()
+	for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+		if c, err := s.DialContext(context.Background(), "tcp", M.ParseSocksaddr("gone.test:443")); err == nil {
+			fmt.Fprint(c, "GET /poll HTTP/1.1\r\nHost: x\r\n\r\n")
+			time.Sleep(50 * time.Millisecond)
+			c.Close()
+		}
+	}
+	st := s.Status(false)
+	t.Logf("tests %d KB, switches %d", (st.Tests-tests)/1000, st.Switches)
+	if st.Path != "de-a" || st.Tests-tests > 60_000 {
+		t.Fatal("too nervous")
+	}
 }
 
 func TestResponderDown(t *testing.T) {
