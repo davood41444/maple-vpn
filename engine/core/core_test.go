@@ -156,3 +156,30 @@ func TestStrangeProfile(t *testing.T) {
 		}
 	}
 }
+
+// TestOnlyOurProtocols: sing-box has parts that start programs, or show files to the network. Ours must not know them.
+func TestOnlyOurProtocols(t *testing.T) {
+	const beginning, port = `{"log":{"disabled":true},`, `"listen":"127.0.0.1","listen_port":0`
+	for _, part := range []string{
+		`"outbounds":[{"type":"tor","tag":"x","extra_args":["-f","x"]}]`,
+		`"outbounds":[{"type":"ssh","tag":"x","server":"127.0.0.1"}]`,
+		`"outbounds":[{"type":"bridge","tag":"x"}]`,
+		`"inbounds":[{"type":"hysteria2","tag":"x",` + port + `,"masquerade":"file:///C:/"}]`,
+		`"inbounds":[{"type":"cloudflared","tag":"x"}]`,
+		`"endpoints":[{"type":"tailscale","tag":"x"}]`,
+		`"endpoints":[{"type":"openconnect","tag":"x"}]`,
+		`"services":[{"type":"ssm-api","tag":"x",` + port + `}]`,
+	} {
+		err := Start(t.TempDir(), beginning+part+"}", nil)
+		if err == nil {
+			Stop()
+			t.Errorf("the engine accepts %s", part)
+		} else if !strings.Contains(err.Error(), "unknown") {
+			t.Errorf("%s was refused for another reason: %v", part, err)
+		}
+	}
+	if err := Start(t.TempDir(), beginning+`"inbounds":[{"type":"mixed","tag":"in",`+port+`}],"outbounds":[{"type":"direct","tag":"direct"}]}`, nil); err != nil {
+		t.Errorf("a harmless configuration does not start: %v", err)
+	}
+	Stop()
+}
