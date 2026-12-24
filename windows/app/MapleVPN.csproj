@@ -26,13 +26,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.ServiceProcess" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
     <AssemblyMetadata Include="Source" Value="$(MapleSource)" />
     <Resource Include="fonts\*.ttf" />
     <Resource Include="maple.ico" />
     <EmbeddedResource Include="tray-*.ico" LogicalName="%(Filename)%(Extension)" />
-    <!-- the engine, compressed: engine/build.sh windows, then windows/build.sh -->
-    <EmbeddedResource Include="$(EngineFile)" LogicalName="engine.gz" Condition="'$(EngineFile)' != ''" />
   </ItemGroup>
 </Project>

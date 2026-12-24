@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -140,6 +141,7 @@ func BuildConfig(dir string, choices Choices) (string, error) {
 	if err = json.Unmarshal(p.Config, &c); err != nil {
 		return "", err
 	}
+	tame(c)
 	prefer := choices.Prefer
 	if prefer == "" {
 		prefer = p.Prefer
@@ -162,6 +164,42 @@ func BuildConfig(dir string, choices Choices) (string, error) {
 	b, err := json.Marshal(c)
 	return string(b), err
 }
+
+// tame keeps the parts that describe how to reach a server, and removes every setting that names a file. On Windows the
+// engine has the rights of the system: the link of a stranger must not be able to make it write or read files there.
+func tame(c map[string]any) {
+	for key := range c {
+		switch key {
+		case "dns", "inbounds", "outbounds", "route":
+			withoutFiles(c[key], key)
+		default:
+			delete(c, key)
+		}
+	}
+}
+
+func withoutFiles(v any, name string) {
+	switch v := v.(type) {
+	case []any:
+		for _, item := range v {
+			withoutFiles(item, name)
+		}
+	case map[string]any:
+		for key, item := range v {
+			web := name == "transport" || v["type"] == "https" || v["type"] == "h3" // here "path" is a part of an address
+			if fileSetting.MatchString(key) && !harmless[key] || key == "path" && !web {
+				delete(v, key)
+				continue
+			}
+			withoutFiles(item, key)
+		}
+	}
+}
+
+var (
+	fileSetting = regexp.MustCompile(`_path$|(^|_)(directory|files?|output)$|^external_ui`)
+	harmless    = map[string]bool{"process_path": true, "tcp_multi_path": true}
+)
 
 // skipLocal sends the given names around the VPN: they get the answers of the phone's own DNS server instead of our
 // placeholder addresses, and their connections leave directly.

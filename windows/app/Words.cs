@@ -13,11 +13,10 @@ namespace Maple
 
         // connection
         public string Off, OffHint, Starting, StartingHint, On, Searching, SearchingHint, Offline, OfflineHint, Stuck, StuckHint;
-        public string Connect, Disconnect, Download, Upload, Duration, TrayHint, OpenWindow, Quit;
+        public string Connect, Disconnect, Cancel, Download, Upload, Duration, TrayHint, OpenWindow, Quit;
         public abstract string Through(string site);
 
         // problems
-        public string InstallFailed, UninstallText;
         public abstract string Problem(string code);
 
         // link
@@ -80,14 +79,13 @@ namespace Maple
     {
         public English()
         {
-            Off = "Off"; OffHint = "Click the leaf to connect";
+            Off = "Off"; OffHint = "Click Connect, or the leaf";
             Starting = "Connecting"; StartingHint = "Testing the paths to find the fastest one";
             On = "Connected"; Searching = "Changing path"; SearchingHint = "That path stopped answering. Trying the others.";
             Offline = "No internet"; OfflineHint = "Check your Wi-Fi or cable. It connects by itself.";
             Stuck = "No open path"; StuckHint = "It keeps trying. Another network may work.";
-            Connect = "Connect"; Disconnect = "Disconnect"; Download = "Download"; Upload = "Upload"; Duration = "Connected for";
+            Connect = "Connect"; Disconnect = "Disconnect"; Cancel = "Cancel"; Download = "Download"; Upload = "Upload"; Duration = "Connected for";
             TrayHint = "Maple VPN keeps running here. Click the leaf to open it again."; OpenWindow = "Open"; Quit = "Quit";
-            InstallFailed = "Maple VPN could not be installed."; UninstallText = "Remove Maple VPN from this computer?";
             Welcome = "Your link or QR code"; WelcomeHint = "Copy the link you were sent and paste it here, or scan its QR code. It is only yours.";
             Paste = "Paste"; Next = "Continue"; Checking = "Checking the link";
             Scan = "Scan code"; ScanText = "Hold the QR code in front of the camera."; Picture = "Open picture";
@@ -124,7 +122,9 @@ namespace Maple
                 case "disabled": return "This subscription is off or has ended. Tell the person who gave you the link.";
                 case "network": return "The server did not answer. Check your internet and try again.";
                 case "download": return "The update could not be downloaded. Try again.";
-                case "missing": return "A part of the app is missing. A virus scanner may have removed it. Allow Maple VPN there and install it again.";
+                case "install": return "The new version was not installed. Try again, and choose Yes when Windows asks.";
+                case "busy": return "Another user of this computer has Maple VPN open. Close it there first.";
+                case "missing": return "A part of the app does not answer. A virus scanner may have removed it. Restart the computer, and install Maple VPN again if that does not help.";
                 default: return "It could not start. Try again, and send a report if it happens again.";
             }
         }
@@ -153,14 +153,13 @@ namespace Maple
         public Persian()
         {
             Rtl = true;
-            Off = "خاموش"; OffHint = "برای وصل شدن روی برگ کلیک کنید";
+            Off = "خاموش"; OffHint = "روی «اتصال» یا خود برگ کلیک کنید";
             Starting = "در حال وصل شدن"; StartingHint = "مسیرها را امتحان می‌کند تا سریع‌ترین را پیدا کند";
             On = "وصل است"; Searching = "در حال عوض کردن مسیر"; SearchingHint = "آن مسیر دیگر جواب نمی‌دهد. مسیرهای دیگر را امتحان می‌کند.";
             Offline = "اینترنت قطع است"; OfflineHint = "وای‌فای یا کابل را ببینید. خودش وصل می‌شود.";
             Stuck = "فعلاً هیچ مسیری باز نیست"; StuckHint = "همچنان امتحان می‌کند. شاید با یک اینترنت دیگر باز شود.";
-            Connect = "وصل شدن"; Disconnect = "قطع کردن"; Download = "سرعت دریافت"; Upload = "سرعت ارسال"; Duration = "مدت اتصال";
+            Connect = "اتصال"; Disconnect = "قطع اتصال"; Cancel = "لغو"; Download = "سرعت دریافت"; Upload = "سرعت ارسال"; Duration = "مدت اتصال";
             TrayHint = "Maple VPN اینجا کنار ساعت کار می‌کند. برای باز کردنش روی برگ کلیک کنید."; OpenWindow = "باز کردن"; Quit = "خروج";
-            InstallFailed = "Maple VPN نصب نشد."; UninstallText = "Maple VPN از این کامپیوتر پاک شود؟";
             Welcome = "لینک یا بارکد شما"; WelcomeHint = "لینکی را که برایتان فرستاده‌اند کپی کنید و اینجا بچسبانید، یا بارکد آن را اسکن کنید. این لینک فقط مال شماست.";
             Paste = "چسباندن"; Next = "ادامه"; Checking = "در حال بررسی لینک";
             Scan = "اسکن بارکد"; ScanText = "بارکد را جلوی دوربین بگیرید."; Picture = "عکس بارکد";
@@ -197,7 +196,9 @@ namespace Maple
                 case "disabled": return "این اشتراک خاموش یا تمام شده است. به کسی که لینک را داده خبر بدهید.";
                 case "network": return "سرور جواب نداد. اینترنت را ببینید و دوباره امتحان کنید.";
                 case "download": return "نسخهٔ جدید دانلود نشد. دوباره امتحان کنید.";
-                case "missing": return "یک فایل برنامه نیست. شاید آنتی‌ویروس آن را پاک کرده باشد. آنجا به Maple VPN اجازه بدهید و دوباره نصبش کنید.";
+                case "install": return "نسخهٔ جدید نصب نشد. دوباره امتحان کنید و وقتی ویندوز پرسید، «بله» را بزنید.";
+                case "busy": return "کاربر دیگری روی این کامپیوتر Maple VPN را باز گذاشته است. اول آنجا آن را ببندید.";
+                case "missing": return "یک بخش برنامه جواب نمی‌دهد. شاید آنتی‌ویروس آن را پاک کرده باشد. کامپیوتر را دوباره روشن کنید و اگر درست نشد، Maple VPN را دوباره نصب کنید.";
                 default: return "روشن نشد. دوباره امتحان کنید و اگر باز هم نشد، گزارش بفرستید.";
             }
         }

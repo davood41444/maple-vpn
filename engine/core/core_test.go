@@ -124,3 +124,35 @@ func TestBuildConfig(t *testing.T) {
 		t.Errorf("the user's choice is ignored: %s", text)
 	}
 }
+
+// The link of a stranger must not reach files of this computer: the Windows engine has the rights of the system.
+func TestStrangeProfile(t *testing.T) {
+	dir := t.TempDir()
+	const evil = "C:/Windows/evil"
+	p := Profile{Config: json.RawMessage(`{
+		"log":{"output":"` + evil + `"}, "ntp":{"enabled":true,"write_to_system":true}, "certificate":{"certificate_directory_path":"` + evil + `"},
+		"experimental":{"cache_file":{"path":"` + evil + `"},"clash_api":{"external_ui":"` + evil + `","external_ui_download_url":"https://x"}},
+		"services":[{"type":"ssm-api","cache_path":"` + evil + `"}], "http_clients":[{}],
+		"dns":{"servers":[{"type":"hosts","path":["` + evil + `"]},{"type":"https","server":"1.1.1.1","path":"/dns-query"}]},
+		"inbounds":[{"type":"mixed","tls":{"key_path":"` + evil + `","acme":{"data_directory":"` + evil + `"}}}],
+		"outbounds":[{"type":"smart","tag":"auto","state_file":"` + evil + `"},{"type":"smart","tag":"b","state_file":"` + evil + `"},
+			{"type":"tor","executable_path":"` + evil + `","data_directory":"` + evil + `"}, {"type":"vless","tcp_multi_path":true,"tls":{"certificate_path":"` + evil + `","server_name":"a.b","client_key_path":"` + evil + `","ech":{"config_path":"` + evil + `"}},
+			"transport":{"type":"ws","path":"/way?ed=2048"},"protect_path":"` + evil + `"}],
+		"route":{"rule_set":[{"type":"local","path":"` + evil + `"}],"dhcp_lease_files":["` + evil + `"],"rules":[{"process_path":["C:/a.exe"],"outbound":"direct"}]}}`)}
+	b, _ := json.Marshal(p)
+	os.WriteFile(filepath.Join(dir, profileName), b, 0o600)
+	text, err := BuildConfig(dir, Choices{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"evil", "write_to_system", "services", "http_clients", "clash_api"} {
+		if strings.Contains(text, gone) {
+			t.Errorf("%q is still there: %s", gone, text)
+		}
+	}
+	for _, kept := range []string{"/way?ed=2048", "/dns-query", "process_path", "tcp_multi_path", "a.b", filepath.ToSlash("paths.json")} {
+		if !strings.Contains(text, kept) {
+			t.Errorf("%q is gone: %s", kept, text)
+		}
+	}
+}

@@ -166,7 +166,7 @@ fun words(language: String = Store.language): Words = if (language == "fa") Pers
 object English : Words() {
     override val rtl = false
     override val off = "Off"
-    override val offHint = "Tap the leaf to connect"
+    override val offHint = "Tap Connect, or the leaf"
     override val starting = "Connecting"
     override val startingHint = "Testing the paths to find the fastest one"
     override val on = "Connected"
@@ -185,7 +185,7 @@ object English : Words() {
     override val notificationName = "Connection"
 
     override fun problem(code: String) = when (code) {
-        "permission" -> "The phone needs your permission to use the VPN. Tap the leaf and allow it."
+        "permission" -> "The phone needs your permission to use the VPN. Tap Connect and allow it."
         "bad" -> "This is not a Maple VPN link. Copy the whole link and paste it again."
         "code" -> "There is no QR code in this picture. Choose a sharp picture that shows the whole code."
         "badcode" -> "This is not a Maple VPN code. Use the one you were sent."
@@ -289,7 +289,7 @@ object English : Words() {
 object Persian : Words() {
     override val rtl = true
     override val off = "خاموش"
-    override val offHint = "برای وصل شدن روی برگ بزنید"
+    override val offHint = "روی «اتصال» یا خود برگ بزنید"
     override val starting = "در حال وصل شدن"
     override val startingHint = "مسیرها را امتحان می‌کند تا سریع‌ترین را پیدا کند"
     override val on = "وصل است"
@@ -300,15 +300,15 @@ object Persian : Words() {
     override val offlineHint = "وای‌فای یا دیتا را روشن کنید. خودش وصل می‌شود."
     override val stuck = "فعلاً هیچ مسیری باز نیست"
     override val stuckHint = "همچنان امتحان می‌کند. شاید با یک اینترنت دیگر، وای‌فای یا دیتا، باز شود."
-    override val connect = "وصل شدن"
-    override val disconnect = "قطع کردن"
+    override val connect = "اتصال"
+    override val disconnect = "قطع اتصال"
     override val download = "سرعت دریافت"
     override val upload = "سرعت ارسال"
     override val duration = "مدت اتصال"
     override val notificationName = "اتصال"
 
     override fun problem(code: String) = when (code) {
-        "permission" -> "گوشی برای VPN از شما اجازه می‌خواهد. روی برگ بزنید و اجازه بدهید."
+        "permission" -> "گوشی برای VPN از شما اجازه می‌خواهد. روی «اتصال» بزنید و اجازه بدهید."
         "bad" -> "این لینک Maple VPN نیست. کل لینک را کپی کنید و دوباره بچسبانید."
         "code" -> "در این عکس بارکدی پیدا نشد. عکسی واضح انتخاب کنید که کل بارکد در آن باشد."
         "badcode" -> "این بارکد Maple VPN نیست. بارکدی را که برایتان فرستاده‌اند نشان بدهید."
@@ -334,7 +334,7 @@ object Persian : Words() {
     override val replaceTitle = "از لینک جدید استفاده شود؟"
     override fun replaceText(host: String) = "برنامه به‌جای اشتراک فعلی، از اشتراک $host استفاده می‌کند."
     override val replace = "استفاده کن"
-    override val cancel = "انصراف"
+    override val cancel = "لغو"
 
     override fun updateReady(version: String) = "نسخهٔ $version آماده است"
     override val updateNow = "به‌روزرسانی"

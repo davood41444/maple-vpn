@@ -107,6 +107,7 @@ object Lines {
     )
     val back = icon("back", "M19,12 L5,12 M11,6 L5,12 L11,18", mirror = true)
     val open = icon("open", "M9.5,6 L15.5,12 L9.5,18", mirror = true)
+    val power = icon("power", "M12,3.5 L12,11.5", "M7.4,6.4 A8,8 0,1 0,16.6 6.4")
     val paths = icon("paths", "M12,20.5 L12,4 M12,17 Q8,14 4.5,8 M12,17 Q16,14 19.5,8")
     val report = icon("report", "M5.5,20.5 L5.5,4 L18.5,4 L15.5,8.5 L18.5,13 L5.5,13")
     val check = icon("check", "M5,12.5 L10,17.5 L19,7")

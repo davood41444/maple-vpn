@@ -17,10 +17,10 @@ apk="$root/android/app/outputs/apk/release"
 cp "$apk/app-arm64-v8a-release.apk" "$out/MapleVPN-$v.apk"
 cp "$apk/app-armeabi-v7a-release.apk" "$out/MapleVPN-$v-old-phones.apk"
 cp "$apk/app-x86_64-release.apk" "$out/MapleVPN-$v-emulator.apk"
-cp "$root/out/MapleVPN.exe" "$out/MapleVPN-$v.exe"
+cp "$root/out/MapleVPN.msi" "$out/MapleVPN-$v.msi"
 base="$(prop files)"
 cd "$root/sing-box"
 go run -tags "$TAGS" -ldflags "-checklinkname=0" ./maple/release list "$here/signing/update.key" "$v" "$(prop code)" "$here/notes.json" "${base//VERSION/$v}" \
   "android-arm64-v8a=$out/MapleVPN-$v.apk" "android-armeabi-v7a=$out/MapleVPN-$v-old-phones.apk" "android-x86_64=$out/MapleVPN-$v-emulator.apk" \
-  "windows-x64=$out/MapleVPN-$v.exe" > "$out/update.json"
+  "windows-msi=$out/MapleVPN-$v.msi" > "$out/update.json"
 ls -la "$out"

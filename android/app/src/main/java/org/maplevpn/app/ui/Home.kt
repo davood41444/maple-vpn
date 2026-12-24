@@ -1,5 +1,7 @@
 package org.maplevpn.app.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -49,15 +54,21 @@ fun Home(
     val rate = rates(status)
     BoxWithConstraints(Modifier.fillMaxSize().background(mood.ground).safeDrawingPadding()) {
         val wide = maxWidth > maxHeight && maxWidth > 560.dp
+        val action = when (status.phase) {
+            Phase.Off -> w.connect
+            Phase.On -> w.disconnect
+            else -> w.cancel
+        }
         val leaf: @Composable (Modifier) -> Unit = { modifier ->
-            Leaf(
-                mood, status.phase, status.paths, rate.down + rate.up > 1500,
-                if (status.phase == Phase.Off) w.connect else w.disconnect, w.title(status), modifier, onToggle,
-            )
+            Leaf(mood, status.phase, status.paths, rate.down + rate.up > 1500, action, w.title(status), modifier, onToggle)
         }
         if (wide) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 26.dp), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 14.dp), Alignment.Center) { leaf(Modifier.fillMaxHeight()) }
+            Row(Modifier.fillMaxSize().padding(horizontal = 26.dp), Arrangement.spacedBy(28.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 14.dp), Alignment.Center) { leaf(Modifier.fillMaxHeight()) }
+                    Power(action, status.phase, mood, Modifier, onToggle)
+                    Spacer(Modifier.height(18.dp))
+                }
                 Column(Modifier.weight(1.1f).fillMaxHeight()) {
                     Bar(mood, onSettings)
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.Center) {
@@ -69,18 +80,23 @@ fun Home(
                 }
             }
         } else {
-            val short = maxHeight < 600.dp
+            // without room for a large leaf, on a small phone or with large letters, the page scrolls
+            val short = maxHeight < (250 + 350 * LocalDensity.current.fontScale).dp
             Column(
                 Modifier.widthIn(max = 620.dp).align(Alignment.TopCenter).fillMaxSize().padding(horizontal = 26.dp)
-                    .then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                    .then(if (short) Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight) else Modifier),
             ) {
                 Bar(mood, onSettings)
                 strip(mood)
-                Box(if (short) Modifier.height(230.dp).fillMaxWidth() else Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+                if (short) Spacer(Modifier.weight(1f))
+                Box((if (short) Modifier.height(170.dp) else Modifier.weight(1f)).fillMaxWidth(), Alignment.Center) {
                     leaf(Modifier.widthIn(max = 400.dp).padding(vertical = 10.dp))
                 }
+                if (short) Spacer(Modifier.weight(1f))
                 Words(status, problem, mood)
                 Figures(status, rate, mood)
+                Power(action, status.phase, mood, Modifier.heightIn(min = 58.dp), onToggle)
+                Spacer(Modifier.height(12.dp))
                 Actions(mood, onPaths, onReport)
             }
         }
@@ -136,17 +152,26 @@ private fun Figures(status: Status, rate: Rates, mood: Mood) {
 
 @Composable
 private fun Figure(label: String, value: String, mood: Mood, modifier: Modifier) = Column(modifier) {
-    Say(label, Type.small, mood.soft, lines = 1)
     // smaller rather than cut off, on small phones with large letters
+    BasicText(label, style = Type.small.copy(color = mood.soft), maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, Type.small.fontSize, .5.sp))
     BasicText(value, style = Type.figure.copy(color = mood.text), maxLines = 1, autoSize = TextAutoSize.StepBased(10.sp, Type.figure.fontSize, .5.sp))
+}
+
+/** Does the same as the leaf, for everybody who does not guess that the leaf is a button. */
+@Composable
+private fun Power(action: String, phase: Phase, mood: Mood, modifier: Modifier, onToggle: () -> Unit) {
+    // it only stands out when there is something to do
+    val call by animateFloatAsState(if (phase == Phase.Off) 1f else 0f, tween(650), label = "call")
+    Button(action, lerp(mood.plate, Teal, call), lerp(mood.text, Color.White, call), modifier.fillMaxWidth(), Lines.power, onClick = onToggle)
 }
 
 @Composable
 private fun Actions(mood: Mood, onPaths: () -> Unit, onReport: () -> Unit) {
     val w = LocalWords.current
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) {
-        Button(w.paths, mood.plate, mood.text, Modifier.weight(1f).fillMaxHeight(), Lines.paths, onClick = onPaths)
-        Button(w.report, mood.plate, mood.text, Modifier.weight(1.4f).fillMaxHeight(), Lines.report, onClick = onReport)
+        // the single word gets the width that it needs, the two words can be on two lines
+        Button(w.paths, mood.plate, mood.text, Modifier.widthIn(min = 128.dp).fillMaxHeight(), Lines.paths, onClick = onPaths)
+        Button(w.report, mood.plate, mood.text, Modifier.weight(1f).fillMaxHeight(), Lines.report, onClick = onReport)
     }
     Spacer(Modifier.height(18.dp))
 }

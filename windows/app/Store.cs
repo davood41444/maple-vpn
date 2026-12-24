@@ -20,7 +20,7 @@ namespace Maple
         public long UpdateChecked;
 
         public static string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Maple VPN");
-        public static string EngineFolder => Path.Combine(Folder, "engine");
+        public static string EngineFolder; // only in tests
         static string FileName => Path.Combine(Folder, "settings.json");
 
         public static Store Load()

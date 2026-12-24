@@ -92,6 +92,7 @@ namespace Maple
                 case "settings": d = "M4,7.5 L12,7.5 M18.5,7.5 L20,7.5 M4,16.5 L5.5,16.5 M12,16.5 L20,16.5 M15.2,4.7 A2.8,2.8 0 1 1 15.19,4.7 Z M8.8,13.7 A2.8,2.8 0 1 1 8.79,13.7 Z"; break;
                 case "back": d = "M19,12 L5,12 M11,6 L5,12 L11,18"; break;
                 case "open": d = "M9.5,6 L15.5,12 L9.5,18"; break;
+                case "power": d = "M12,3.5 L12,11.5 M7.4,6.4 A8,8 0 1 0 16.6,6.4"; break;
                 case "paths": d = "M12,20.5 L12,4 M12,17 Q8,14 4.5,8 M12,17 Q16,14 19.5,8"; break;
                 case "report": d = "M5.5,20.5 L5.5,4 L18.5,4 L15.5,8.5 L18.5,13 L5.5,13"; break;
                 case "paste": d = "M9,3.8 L15,3.8 L15,7 L9,7 Z M9,5.4 L6,5.4 L6,20.2 L18,20.2 L18,5.4 L15,5.4"; break;

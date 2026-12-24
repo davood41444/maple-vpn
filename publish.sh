@@ -24,7 +24,7 @@ python - "$here/notes.json" > "$files/NOTES.md" <<'PY'
 import json, sys
 n = json.load(open(sys.argv[1], encoding="utf-8"))
 sys.stdout.reconfigure(encoding="utf-8")
-print(n["en"] + "\n\n<div dir=\"rtl\">\n\n" + n["fa"] + "\n\n</div>\n\nAndroid: `MapleVPN-<version>.apk` · Windows: `MapleVPN-<version>.exe`")
+print(n["en"] + "\n\n<div dir=\"rtl\">\n\n" + n["fa"] + "\n\n</div>\n\nAndroid: `MapleVPN-<version>.apk` · Windows: `MapleVPN-<version>.msi`")
 PY
 name="$(git -C "$here" config user.name)" mail="$(git -C "$here" config user.email)"
 cd "$files"

@@ -1,7 +1,7 @@
 # Maple VPN
 
-A small VPN app for Android and Windows, in English and Persian. It has one button. The app measures every path to your
-own servers while you use it and moves to the fastest one that works, without dropping what you are doing.
+A small VPN app for Android and Windows, in English and Persian. One tap connects. The app measures every path to your own
+servers while you use it and moves to the fastest one that works, without dropping what you are doing.
 
 You need a link from the person who runs your server. Paste it, scan its QR code with the camera, or open a picture of
 the code. The app does not sell or offer access to any server.
@@ -18,10 +18,14 @@ Get the newest version from [Releases](../../releases/latest).
 | --- | --- |
 | Android phone (7.0 or newer) | `MapleVPN-<version>.apk` |
 | Older 32-bit Android phone | `MapleVPN-<version>-old-phones.apk` |
-| Windows 10 or 11 (64-bit) | `MapleVPN-<version>.exe` |
+| Windows 10 or 11 (64-bit) | `MapleVPN-<version>.msi` |
 
 After that the app updates itself: it shows a message when a new version is out, and one tap installs it. Every update
 is signed. The app refuses files with another signature, wherever they come from.
+
+Windows does not know the publisher, because the installer has no paid certificate, and may warn you. On Windows the
+engine is a service, "Maple VPN": only it has the rights that a VPN needs, the window has none. Uninstalling the app in
+the settings of Windows removes both, and everything that they have stored.
 
 ## How the path is chosen
 
@@ -42,7 +46,7 @@ export MAPLE_BUILD=/path/to/build-folder
 git clone --depth 1 --branch v1.14.4 https://github.com/SagerNet/sing-box "$MAPLE_BUILD/sing-box"
 export TAGS=$(tr -d '\n' < build-tags.txt)
 bash engine/build.sh all        # engine for both systems, into $MAPLE_BUILD/out
-bash windows/build.sh           # MapleVPN.exe
+bash windows/build.sh           # MapleVPN.msi, on Windows
 (cd android && ./gradlew :app:assembleDebug)
 ```
 
@@ -65,8 +69,8 @@ QR codes are read with [gozxing](https://github.com/makiuchi-d/gozxing) (MIT), a
 
 <div dir="rtl">
 
-یک برنامهٔ ساده برای اندروید و ویندوز، به فارسی و انگلیسی، با یک دکمه. برنامه همهٔ راه‌های رسیدن به سرور خودتان را هنگام
-استفاده می‌سنجد و خودش به سریع‌ترین راهی می‌رود که کار می‌کند.
+یک برنامهٔ ساده برای اندروید و ویندوز، به فارسی و انگلیسی، که با یک لمس وصل می‌شود. برنامه همهٔ راه‌های رسیدن به سرور
+خودتان را هنگام استفاده می‌سنجد و خودش به سریع‌ترین راهی می‌رود که کار می‌کند.
 
 برای استفاده باید از کسی که سرور را اداره می‌کند یک لینک گرفته باشید. لینک را بچسبانید، بارکد آن را با دوربین اسکن کنید، یا عکس
 بارکد را باز کنید. این برنامه هیچ سروری نمی‌فروشد و در اختیار نمی‌گذارد.

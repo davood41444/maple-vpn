@@ -70,11 +70,10 @@ namespace Maple
         TextBlock[] figures;
         FrameworkElement figureRow;
 
-        public MainWindow(string engineFile, int testProxy)
+        public MainWindow(Engine engine, int testProxy)
         {
             this.testProxy = testProxy;
-            Directory.CreateDirectory(Folder);
-            engine = new Engine(engineFile, Dispatcher);
+            this.engine = engine;
             engine.Said += Heard;
             w = Words.Of(store.Language);
             Title = "Maple VPN";
@@ -114,7 +113,10 @@ namespace Maple
             if (store.Link != "") engine.Send(new { cmd = "profile", dir = Folder });
         }
 
-        static string Folder => Store.EngineFolder;
+        static string Folder => Store.EngineFolder; // the service has its own folder
+
+        /// <summary>Started together with Windows: the service may need a while.</summary>
+        public void WaitForWindows() => engine.Patience = TimeSpan.FromSeconds(90);
 
         // ------------------------------------------------------------------------------------------ the connection
 
@@ -125,7 +127,7 @@ namespace Maple
             problem = "";
             wanted = true;
             SetPhase(Phase.Starting);
-            if (!engine.Send(new { cmd = "profile", dir = Folder })) Fail("missing");
+            engine.Send(new { cmd = "profile", dir = Folder });
         }
 
         void Start()
@@ -139,14 +141,14 @@ namespace Maple
         void Restart()
         {
             if (!wanted) return;
-            engine.Send(new { cmd = "stop" });
+            engine.Tell(new { cmd = "stop" });
             Start();
         }
 
         public void Disconnect()
         {
             wanted = false;
-            engine.Send(new { cmd = "stop" });
+            engine.Tell(new { cmd = "stop" });
             SetPhase(Phase.Off);
         }
 
@@ -226,6 +228,12 @@ namespace Maple
                 case "exit":
                     Died();
                     break;
+                case "unreachable":
+                    Unreachable(o.Text("error"));
+                    break;
+                case "bye": // the app is being updated or removed
+                    Leave();
+                    break;
             }
         }
 
@@ -263,7 +271,7 @@ namespace Maple
             {
                 account = o.Object("profile");
                 if (Refused) problem = "";
-                if (store.Prefer == "") engine.Send(new { cmd = "prefer", prefer = Prefer });
+                if (store.Prefer == "") engine.Tell(new { cmd = "prefer", prefer = Prefer });
             }
             if (tag == "link") LinkAnswer(ok ? "" : error);
             else if (tag == "start")
@@ -273,6 +281,17 @@ namespace Maple
             else if (ok && o.Flag("changed") && phase != Phase.On) Restart(); // the servers have moved
             else if (!ok && (error == "link" || error == "disabled")) problem = error;
             Redraw();
+        }
+
+        /// <summary>There is no engine: whatever is waiting for an answer gets this one.</summary>
+        void Unreachable(string error)
+        {
+            if (linkBusy) LinkAnswer(error);
+            scanned("", error, "camera");
+            if (reportState == "sending") reportState = "failed";
+            if (checking) (checking, checkState) = (false, "failed");
+            if (updateState != "") updateState = "download";
+            if (wanted) Fail(error); else Redraw();
         }
 
         /// <summary>The engine ended by itself. The connection must come back without anybody noticing.</summary>
@@ -307,7 +326,7 @@ namespace Maple
         {
             var now = DateTime.UtcNow;
             if (phase == Phase.On) water.Push(downRate);
-            if (page == Page.Paths && IsVisible && phase != Phase.Off) engine.Send(new { cmd = "details" });
+            if (page == Page.Paths && IsVisible && phase != Phase.Off) engine.Tell(new { cmd = "details" });
             if (IsVisible) Redraw();
             if (store.Link == "" || (now - asked).TotalSeconds < 60) return;
             // Keeps the profile fresh. While no path works the servers may have moved: ask the panel around the VPN.
@@ -321,7 +340,7 @@ namespace Maple
 
         void Power(object sender, PowerModeChangedEventArgs e)
         {
-            if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(new Action(() => { if (wanted) engine.Send(new { cmd = "recheck" }); }));
+            if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(new Action(() => { if (wanted) engine.Tell(new { cmd = "recheck" }); }));
         }
 
         void Preference(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(new Action(() => look.Set(phase)));
@@ -332,21 +351,23 @@ namespace Maple
         {
             updateState = "0";
             Redraw();
-            string folder = testProxy > 0 ? Store.Folder : Path.Combine(Setup.Folder, "update"); // only administrators can write there
-            Directory.CreateDirectory(folder);
-            engine.Send(new { cmd = "download", path = Path.Combine(folder, "MapleVPN.exe") });
+            engine.Send(new { cmd = "download", dir = Folder });
         }
 
+        /// <summary>Windows installs the file, after the user has agreed. It ends this program and starts the new one.</summary>
         void InstallUpdate(string file)
         {
             updateState = "installing";
             Redraw();
+            if (testProxy > 0) return;
             try
             {
-                if (testProxy > 0) return;
-                Process.Start(new ProcessStartInfo(file, wanted ? "--connect" : "") { UseShellExecute = false }); // it closes this one
+                var p = new Process { EnableRaisingEvents = true };
+                p.StartInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"), "/i \"" + file + "\" /passive" + (wanted ? " OPEN=--connect" : "")) { UseShellExecute = false };
+                p.Exited += (s, e) => Dispatcher.BeginInvoke(new Action(() => { updateState = "install"; Redraw(); })); // still here: it was refused
+                p.Start();
             }
-            catch (Exception) { updateState = "download"; Redraw(); }
+            catch (Exception) { updateState = "install"; Redraw(); }
         }
 
         // ------------------------------------------------------------------------------------------ window and tray
@@ -553,7 +574,15 @@ namespace Maple
             var hint = Ui.Say("", 16, "", "Soft").At(0, 4, 0, 0);
             var strip = new Border { CornerRadius = new CornerRadius(17, 17, 17, 5), Padding = new Thickness(18, 12, 10, 10), Margin = new Thickness(0, 0, 0, 22) };
             strip.SetResourceReference(Border.BackgroundProperty, "Plate");
-            var buttons = new WrapPanel { Margin = new Thickness(0, 28, 0, 0) };
+            var label = Ui.Say("", 16.5, "bold", "");
+            var power = Ui.Icon("power", 21);
+            var inside = new StackPanel { Orientation = Orientation.Horizontal };
+            inside.Children.Add(power);
+            inside.Children.Add(label.At(10));
+            var connect = Ui.Button(this, null, Toggle, "InkButton").At(0, 20, 0, 0);
+            connect.Content = inside;
+            connect.MinHeight = 56;
+            var buttons = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
             buttons.Children.Add(Ui.Button(this, w.Paths, () => Go(Page.Paths), icon: "paths").At(0, 0, 10));
             buttons.Children.Add(Ui.Button(this, w.Report, () => Go(Page.Report), icon: "report").At(0, 0, 10));
             var settings = Ui.Button(this, null, () => Go(Page.Settings), icon: "settings");
@@ -563,7 +592,7 @@ namespace Maple
             buttons.Children.Add(settings);
 
             var column = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(30, 0, 44, 128) };
-            foreach (var e in new FrameworkElement[] { strip, state, hint, buttons }) column.Children.Add(e);
+            foreach (var e in new FrameworkElement[] { strip, state, hint, connect, buttons }) column.Children.Add(e);
             var place = new Border { Child = column, RenderTransform = water.Lift };
 
             string shownStrip = null;
@@ -572,6 +601,9 @@ namespace Maple
                 bool looking = phase == Phase.Starting || phase == Phase.Searching;
                 bool stuck = looking && !offline && (DateTime.UtcNow - searchingSince).TotalSeconds > 30;
                 state.Text = stuck ? w.Stuck : StateText;
+                label.Text = phase == Phase.Off ? w.Connect : phase == Phase.On ? w.Disconnect : w.Cancel;
+                AutomationProperties.SetName(connect, label.Text);
+                connect.Style = (Style)FindResource(phase == Phase.Off ? "InkButton" : "PlateButton"); // it only calls for a click when there is something to do
                 hint.Text = phase == Phase.Off ? problem == "" ? w.OffHint : w.Problem(problem)
                     : phase == Phase.On ? w.Through(SiteName(site)) + (ping > 0 ? " · " + w.Ping(ping) : "")
                     : offline ? w.OfflineHint : Refused ? w.Problem(problem) : stuck ? w.StuckHint : phase == Phase.Starting ? w.StartingHint : w.SearchingHint;
@@ -597,7 +629,7 @@ namespace Maple
         {
             string Local(Dictionary<string, object> texts) => texts.Text(store.Language) != "" ? texts.Text(store.Language) : texts.Text("en");
             if (updateState == "installing") return (w.Installing, null, null);
-            if (updateState == "download") return (w.Problem("download"), w.UpdateNow, Update);
+            if (updateState == "download" || updateState == "install") return (w.Problem(updateState), w.UpdateNow, Update);
             if (updateState != "") return (w.Updating(w.Digits(updateState)), null, null);
             if (offer != null)
             {
@@ -639,9 +671,9 @@ namespace Maple
         FrameworkElement PathsPage()
         {
             var rows = new StackPanel();
-            var again = Ui.Button(this, w.TestAgain, () => engine.Send(new { cmd = "recheck" })).At(0, 12, 0, 0);
+            var again = Ui.Button(this, w.TestAgain, () => engine.Tell(new { cmd = "recheck" })).At(0, 12, 0, 0);
             var history = new StackPanel();
-            engine.Send(new { cmd = "details" });
+            engine.Tell(new { cmd = "details" });
             refresh = () =>
             {
                 rows.Children.Clear();
@@ -694,7 +726,7 @@ namespace Maple
             {
                 reportState = "sending";
                 Redraw();
-                if (!engine.Send(new { cmd = "report", dir = Folder, link = store.Link, device = "Windows PC", note = note.Text })) { reportState = "failed"; Redraw(); }
+                engine.Send(new { cmd = "report", dir = Folder, link = store.Link, device = "Windows PC", note = note.Text });
             }, "InkButton");
             send.Content = label;
             var failed = Ui.Say(w.NotSent, 14.5).At(0, 12, 0, 0);
@@ -725,7 +757,7 @@ namespace Maple
                 linkBusy = true;
                 linkProblem = "";
                 Redraw();
-                if (!engine.Send(new { cmd = "link", link = field.Text })) LinkAnswer("missing");
+                engine.Send(new { cmd = "link", link = field.Text });
             }
             void Read(BitmapSource picture)
             {
@@ -733,7 +765,7 @@ namespace Maple
                 linkBusy = true;
                 linkProblem = "";
                 Redraw();
-                if (!SendPicture(Pictures.Grey(picture, out int width, out int height), width, height, "picture")) LinkAnswer("missing");
+                SendPicture(Pictures.Grey(picture, out int width, out int height), width, height, "picture");
             }
             scanned = (link, error, tag) =>
             {
@@ -790,7 +822,7 @@ namespace Maple
             return Frame(first ? w.Welcome : w.ChangeLink, !first, content.ToArray());
         }
 
-        bool SendPicture(byte[] grey, int width, int height, string tag) => engine.Send(new { cmd = "scan", tag, width, height, pixels = Convert.ToBase64String(grey) });
+        void SendPicture(byte[] grey, int width, int height, string tag) => engine.Send(new { cmd = "scan", tag, width, height, pixels = Convert.ToBase64String(grey) });
 
         /// <summary>The webcam looks for the QR code of a link. What it sees is shown in the colours of the app.</summary>
         FrameworkElement ScanPage()
@@ -811,7 +843,9 @@ namespace Maple
                 if (picture == null || picture.PixelWidth != width || picture.PixelHeight != height)
                     glass.ImageSource = picture = new WriteableBitmap(width, height, 96, 96, PixelFormats.Indexed8, shades);
                 picture.WritePixels(new Int32Rect(0, 0, width, height), grey, width, 0);
-                if (!asked) asked = SendPicture(grey, width, height, "camera");
+                if (asked) return;
+                asked = true;
+                SendPicture(grey, width, height, "camera");
             })), error => Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (camera != current) return;
@@ -825,7 +859,7 @@ namespace Maple
                 if (tag != "camera" || camera != current) return;
                 asked = false;
                 if (link != "") { scannedLink = link; Go(Page.Link); }
-                else if (error == "badcode") text.Text = w.Problem(error);
+                else if (error != "code") text.Text = w.Problem(error);
             };
             return Frame(w.Scan, true, text, finder);
         }
@@ -873,15 +907,14 @@ namespace Maple
                 {
                     store.Prefer = key;
                     store.Save();
-                    engine.Send(new { cmd = "prefer", prefer = Prefer });
+                    engine.Tell(new { cmd = "prefer", prefer = Prefer });
                 }));
             }
             list.Add(Ui.Switch(this, w.LocalSkip, w.LocalSkipHint, store.LocalSkip, on => { store.LocalSkip = on; store.Save(); Restart(); }).At(0, 16, 0, 9));
             list.Add(Ui.Switch(this, w.StartWithWindows, w.StartWithWindowsHint, store.StartWithWindows, on =>
             {
-                store.StartWithWindows = on;
+                store.StartWithWindows = on; // Windows always starts the app, which ends at once when this is off
                 store.Save();
-                if (testProxy == 0) System.Threading.Tasks.Task.Run(() => Setup.WriteTasks(on));
             }));
             if (account != null)
             {
@@ -892,13 +925,14 @@ namespace Maple
             }
             list.Add(Ui.Line(this, w.ChangeLink, null, true, () => Go(Page.Link)));
             var check = Ui.Say("", 12.5, "", "Soft");
-            list.Add(Ui.Line(this, w.Version + " " + w.Release(Setup.Version), check, false, () =>
+            list.Add(Ui.Line(this, w.Version + " " + w.Release(Program.Version), check, false, () =>
             {
                 if (checking) return;
-                checking = engine.Send(new { cmd = "check", dir = Folder });
+                checking = true;
+                engine.Send(new { cmd = "check", dir = Folder });
                 Redraw();
             }));
-            list.Add(Ui.Line(this, w.Source, Ui.Say(w.SourceHint, 12.5, "", "Soft"), false, Setup.Source == "" ? (Action)null : () => Process.Start(new ProcessStartInfo("explorer.exe", Setup.Source))));
+            list.Add(Ui.Line(this, w.Source, Ui.Say(w.SourceHint, 12.5, "", "Soft"), false, Program.Source == "" ? (Action)null : () => Process.Start(new ProcessStartInfo("explorer.exe", Program.Source))));
             list.Add(Ui.Say(w.Designed, 12.5, "", "Soft").At(0, 10, 0, 0));
             refresh = () => check.Text = checking ? "…" : checkState == "" ? w.CheckUpdate : checkState == "newest" ? w.UpToDate : w.NoAnswer;
             return Frame(w.Settings, true, list.ToArray());

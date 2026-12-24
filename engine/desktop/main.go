@@ -1,35 +1,32 @@
-// The engine of the Windows app. The window talks to it over standard input and output, one JSON object per line.
+// The engine of the Windows app. The window tells it what to do, and it answers, with one JSON object per line.
+//
+//	maple-engine service             a Windows service, set up by the installer; the window comes in over a pipe
+//	maple-engine clean               removes what the service has stored, when the app is uninstalled
+//	maple-engine pipe <name> <dir>   the same as the service, but in a console: for tests
+//	maple-engine                     over standard input and output, with the rights of the window: for tests
 package main
 
 import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/maple/core"
 )
 
-var output sync.Mutex
-
-func say(v any) {
-	b, _ := json.Marshal(v)
-	output.Lock()
-	defer output.Unlock()
-	os.Stdout.Write(append(b, '\n'))
-}
-
 type command struct {
 	Cmd    string `json:"cmd"`
-	Dir    string `json:"dir"`
+	Dir    string `json:"dir"` // only in tests, the service has its own folder
 	Link   string `json:"link"`
 	Prefer string `json:"prefer"`
 	Note   string `json:"note"`
 	Device string `json:"device"`
-	Path   string `json:"path"`
 	Direct bool   `json:"direct"`
 	Local  bool   `json:"local"`  // Iranian sites around the VPN
 	Tag    string `json:"tag"`    // comes back with the answer to "fetch" and "scan"
@@ -38,55 +35,104 @@ type command struct {
 	Height int    `json:"height"`
 }
 
-const file = "windows-x64"
+// window is the program at the other end.
+type window struct {
+	out     io.Writer
+	lock    sync.Mutex
+	dir     string // the files of this user; "" = the command says where
+	updates string // where a new version is stored; "" = beside the files of the user
+	pending *core.Update
+}
 
-var pending *core.Update
+var shown atomic.Pointer[window] // the one that hears about the connection
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "version" {
-		fmt.Println(core.Version, core.Code)
-		return
-	}
 	core.Platform = "windows"
-	if len(os.Args) > 1 {
-		core.System = os.Args[1]
-	}
+	core.System = system()
 	core.OnChange(status)
+	arg := func(i int) string {
+		if i < len(os.Args) {
+			return os.Args[i]
+		}
+		return ""
+	}
+	switch arg(1) {
+	case "version":
+		fmt.Println(core.Version, core.Code)
+	case "service":
+		runService()
+	case "clean":
+		clean()
+	case "pipe":
+		door, err := listen(arg(2), pipeRights+"(A;;GA;;;OW)")
+		if err == nil {
+			err = serve(door, arg(3), arg(3))
+		}
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	default:
+		talk(os.Stdin, &window{out: os.Stdout})
+	}
+}
+
+// talk serves one window until it is closed. The VPN ends with it, however that happens.
+func talk(from io.Reader, w *window) {
+	shown.Store(w)
+	defer core.Stop()
+	defer shown.Store(nil)
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
-		for range time.Tick(time.Second) {
-			status()
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(time.Second):
+				status()
+			}
 		}
 	}()
-	lines := bufio.NewScanner(os.Stdin)
+	lines := bufio.NewScanner(from)
 	lines.Buffer(make([]byte, 64<<10), 32<<20) // a picture is one line
 	for lines.Scan() {
 		var c command
 		if json.Unmarshal(lines.Bytes(), &c) != nil {
 			continue
 		}
+		if w.dir != "" {
+			c.Dir = w.dir
+		}
 		switch c.Cmd {
 		case "start", "stop", "prefer", "recheck": // in order
-			handle(c)
+			w.handle(c)
 		default:
-			go handle(c)
+			go w.handle(c)
 		}
 	}
-	core.Stop() // the window is gone
+}
+
+func (w *window) say(v any) {
+	b, _ := json.Marshal(v)
+	w.lock.Lock()
+	defer w.lock.Unlock()
+	w.out.Write(append(b, '\n'))
+}
+
+func (w *window) fail(ev string, err error) {
+	w.say(map[string]any{"ev": ev, "ok": false, "error": err.Error()})
 }
 
 func status() {
-	if core.Running() {
-		say(map[string]any{"ev": "status", "started": core.Started(), "status": json.RawMessage(core.Status(false))})
+	if w := shown.Load(); w != nil && core.Running() {
+		w.say(map[string]any{"ev": "status", "started": core.Started(), "status": json.RawMessage(core.Status(false))})
 	}
 }
 
-func fail(ev string, err error) { say(map[string]any{"ev": ev, "ok": false, "error": err.Error()}) }
-
-func handle(c command) {
+func (w *window) handle(c command) {
 	switch c.Cmd {
 	case "start":
 		if core.Running() { // the window may ask twice; new settings come after a "stop"
-			say(map[string]any{"ev": "started", "ok": true})
+			w.say(map[string]any{"ev": "started", "ok": true})
 			return
 		}
 		config, err := core.BuildConfig(c.Dir, core.Choices{Prefer: c.Prefer, LocalSkip: c.Local})
@@ -94,85 +140,102 @@ func handle(c command) {
 			err = core.Start(c.Dir, config, nil)
 		}
 		if err != nil {
-			fail("started", err)
+			w.fail("started", err)
 			return
 		}
-		say(map[string]any{"ev": "started", "ok": true})
+		w.say(map[string]any{"ev": "started", "ok": true})
 	case "stop":
 		core.Stop()
-		say(map[string]any{"ev": "stopped"})
+		w.say(map[string]any{"ev": "stopped"})
 	case "prefer":
 		core.Prefer(c.Prefer)
 	case "recheck":
 		core.Recheck()
 	case "details":
-		say(map[string]any{"ev": "details", "status": json.RawMessage(core.Status(true))})
+		w.say(map[string]any{"ev": "details", "status": json.RawMessage(core.Status(true))})
 	case "link":
 		base, err := core.ParseLink(c.Link)
 		if err != nil {
-			fail("link", err)
+			w.fail("link", err)
 			return
 		}
-		say(map[string]any{"ev": "link", "ok": true, "link": base})
+		w.say(map[string]any{"ev": "link", "ok": true, "link": base})
 	case "scan": // the tag "camera" means that more pictures follow
 		link, err := core.Scan(c.Pixels, c.Width, c.Height, c.Width, c.Tag != "camera")
 		if err != nil {
-			say(map[string]any{"ev": "scan", "ok": false, "error": err.Error(), "tag": c.Tag})
+			w.say(map[string]any{"ev": "scan", "ok": false, "error": err.Error(), "tag": c.Tag})
 			return
 		}
-		say(map[string]any{"ev": "scan", "ok": true, "link": link, "tag": c.Tag})
+		w.say(map[string]any{"ev": "scan", "ok": true, "link": link, "tag": c.Tag})
 	case "fetch":
 		p, changed, err := core.Fetch(c.Dir, c.Link, c.Direct)
 		if err != nil {
-			say(map[string]any{"ev": "profile", "ok": false, "error": err.Error(), "tag": c.Tag})
+			w.say(map[string]any{"ev": "profile", "ok": false, "error": err.Error(), "tag": c.Tag})
 			return
 		}
 		p.Config = nil
-		say(map[string]any{"ev": "profile", "ok": true, "changed": changed, "profile": p, "tag": c.Tag})
+		w.say(map[string]any{"ev": "profile", "ok": true, "changed": changed, "profile": p, "tag": c.Tag})
 	case "profile": // the stored one
 		p, err := core.LoadProfile(c.Dir)
 		if err != nil {
-			fail("stored", err)
+			w.fail("stored", err)
 			return
 		}
 		p.Config = nil
-		say(map[string]any{"ev": "stored", "ok": true, "profile": p})
+		w.say(map[string]any{"ev": "stored", "ok": true, "profile": p})
 	case "report":
 		if err := core.Report(c.Dir, c.Link, c.Device, c.Note); err != nil {
-			fail("reported", err)
+			w.fail("reported", err)
 			return
 		}
-		say(map[string]any{"ev": "reported", "ok": true})
+		w.say(map[string]any{"ev": "reported", "ok": true})
 	case "check":
-		u, err := core.CheckUpdate(c.Dir, file)
+		u, err := core.CheckUpdate(c.Dir, installer)
 		if err != nil {
-			fail("update", err)
+			w.fail("update", err)
 			return
 		}
-		pending = u
+		w.pending = u
 		if u == nil {
-			say(map[string]any{"ev": "update", "ok": true})
+			w.say(map[string]any{"ev": "update", "ok": true})
 			return
 		}
-		say(map[string]any{"ev": "update", "ok": true, "version": u.Version, "notes": u.Notes, "size": u.Files[file].Size})
+		w.say(map[string]any{"ev": "update", "ok": true, "version": u.Version, "notes": u.Notes, "size": u.Files[installer].Size})
 	case "download":
-		if pending == nil {
-			return
-		}
-		done := make(chan error, 1)
-		go func() { done <- pending.Download(file, c.Path) }()
-		for {
-			select {
-			case err := <-done:
-				if err != nil {
-					fail("downloaded", err)
-				} else {
-					say(map[string]any{"ev": "downloaded", "ok": true, "path": c.Path})
-				}
-				return
-			case <-time.After(400 * time.Millisecond):
-				say(map[string]any{"ev": "progress", "percent": strconv.Itoa(int(core.Progress.Load()))})
+		w.download(c.Dir)
+	}
+}
+
+// installer is the name of our file in the list of a release.
+const installer = "windows-msi"
+
+// download stores the new version where only Windows itself and administrators can change it: the window starts the file
+// from there. Its content is checked against our signed list.
+func (w *window) download(dir string) {
+	if w.pending == nil {
+		return
+	}
+	if w.updates != "" {
+		dir = w.updates
+	}
+	path, err := updateFile(dir, w.pending.Version)
+	if err != nil {
+		w.fail("downloaded", err)
+		return
+	}
+	done := make(chan error, 1)
+	go func() { done <- w.pending.Download(installer, path) }()
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				w.fail("downloaded", err)
+			} else {
+				w.say(map[string]any{"ev": "downloaded", "ok": true, "path": path})
 			}
+			return
+		case <-time.After(400 * time.Millisecond):
+			w.say(map[string]any{"ev": "progress", "percent": strconv.Itoa(int(core.Progress.Load()))})
 		}
 	}
 }
