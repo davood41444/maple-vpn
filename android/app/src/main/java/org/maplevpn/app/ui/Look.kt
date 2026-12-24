@@ -39,6 +39,9 @@ data class Mood(
 ) {
     /** Marks the path in use on a paper page. */
     val used get() = if (darkIcons) Teal else Color(0xFF35B5A8)
+
+    /** Something went wrong, on a paper page. */
+    val alert get() = if (darkIcons) Color(0xFFB5432F) else Color(0xFFE08A78)
 }
 
 private val Paper = Mood(Color(0xFFE9EDEE), Color(0xFFD9E0E2), Color(0xFFB5432F), Color(0xFFCF7360), Color.White, Color(0xFF172124), Color(0xFF56656A), true)
@@ -49,7 +52,6 @@ private val AmberNight = Mood(Color(0xFF2E2108), Color(0xFF43310E), Color(0xFF8F
 private val LakeNight = Mood(Color(0xFF0A2F2C), Color(0xFF11403C), Color(0xFF125A54), Color(0xFF2C7F77), Color(0xFFFFD98A), Color(0xFFECF7F5), Color(0xFF9CC7C1), false)
 
 val Teal = Color(0xFF0C7C74)
-val Alert = Color(0xFFB5432F)
 
 @Composable
 fun paper(): Mood = if (isSystemInDarkTheme()) PaperNight else Paper
@@ -108,5 +110,10 @@ object Lines {
     val paths = icon("paths", "M12,20.5 L12,4 M12,17 Q8,14 4.5,8 M12,17 Q16,14 19.5,8")
     val report = icon("report", "M5.5,20.5 L5.5,4 L18.5,4 L15.5,8.5 L18.5,13 L5.5,13")
     val check = icon("check", "M5,12.5 L10,17.5 L19,7")
+    val scan = icon(
+        "scan", "M4.5,4.5 L9.5,4.5 L9.5,9.5 L4.5,9.5 Z", "M14.5,4.5 L19.5,4.5 L19.5,9.5 L14.5,9.5 Z", "M4.5,14.5 L9.5,14.5 L9.5,19.5 L4.5,19.5 Z",
+        "M14.5,14.5 L14.5,16.5 M19.5,14.5 L19.5,19.5 L16.5,19.5",
+    )
+    val picture = icon("picture", "M6,4.5 L18,4.5 Q20,4.5 20,6.5 L20,17.5 Q20,19.5 18,19.5 L6,19.5 Q4,19.5 4,17.5 L4,6.5 Q4,4.5 6,4.5 Z", "M4.5,16.5 L9,11.5 L12.5,15 L15,12.5 L19.5,17", "M15.5,8.5 L15.6,8.5")
     val paste = icon("paste", "M9,3.8 L15,3.8 L15,7 L9,7 Z", "M9,5.4 L6,5.4 L6,20.2 L18,20.2 L18,5.4 L15,5.4")
 }

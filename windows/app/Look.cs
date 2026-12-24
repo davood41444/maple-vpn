@@ -95,10 +95,13 @@ namespace Maple
                 case "paths": d = "M12,20.5 L12,4 M12,17 Q8,14 4.5,8 M12,17 Q16,14 19.5,8"; break;
                 case "report": d = "M5.5,20.5 L5.5,4 L18.5,4 L15.5,8.5 L18.5,13 L5.5,13"; break;
                 case "paste": d = "M9,3.8 L15,3.8 L15,7 L9,7 Z M9,5.4 L6,5.4 L6,20.2 L18,20.2 L18,5.4 L15,5.4"; break;
+                case "scan": d = "M4.5,4.5 L9.5,4.5 L9.5,9.5 L4.5,9.5 Z M14.5,4.5 L19.5,4.5 L19.5,9.5 L14.5,9.5 Z M4.5,14.5 L9.5,14.5 L9.5,19.5 L4.5,19.5 Z M14.5,14.5 L14.5,16.5 M19.5,14.5 L19.5,19.5 L16.5,19.5"; break;
+                case "picture": d = "M6,4.5 L18,4.5 Q20,4.5 20,6.5 L20,17.5 Q20,19.5 18,19.5 L6,19.5 Q4,19.5 4,17.5 L4,6.5 Q4,4.5 6,4.5 Z M4.5,16.5 L9,11.5 L12.5,15 L15,12.5 L19.5,17 M15.5,8.5 L15.6,8.5"; break;
+                case "corners": d = "M2,6 L2,3.4 Q2,2 3.4,2 L6,2 M18,2 L20.6,2 Q22,2 22,3.4 L22,6 M22,18 L22,20.6 Q22,22 20.6,22 L18,22 M6,22 L3.4,22 Q2,22 2,20.6 L2,18"; break;
                 case "minimize": d = "M6,12 L18,12"; break;
                 default: d = "M7,7 L17,17 M17,7 L7,17"; break; // close
             }
-            var path = new Path { Data = Geometry.Parse(d), StrokeThickness = 2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
+            var path = new Path { Data = Geometry.Parse(d), StrokeThickness = name == "corners" ? .45 : 2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
             path.SetBinding(Shape.StrokeProperty, new Binding { Path = new PropertyPath(TextElement.ForegroundProperty), RelativeSource = RelativeSource.Self });
             var box = new Canvas { Width = 24, Height = 24 };
             box.Children.Add(path);
@@ -114,6 +117,18 @@ namespace Maple
             b.Click += (s, e) => click();
             if (text != null) AutomationProperties.SetName(b, text);
             return b;
+        }
+
+        /// <summary>Two buttons side by side, the second one <paramref name="wide"/> times as wide as the first.</summary>
+        public static Grid Pair(FrameworkElement first, FrameworkElement second, double wide)
+        {
+            var row = new Grid();
+            foreach (var width in new[] { new GridLength(1, GridUnitType.Star), new GridLength(12), new GridLength(wide, GridUnitType.Star) })
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+            Grid.SetColumn(second, 2);
+            row.Children.Add(first);
+            row.Children.Add(second);
+            return row;
         }
 
         /// <summary>A few choices side by side, one of them chosen.</summary>

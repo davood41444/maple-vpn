@@ -2,6 +2,7 @@ package org.maplevpn.app
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -50,6 +52,7 @@ import org.maplevpn.app.ui.PathsPage
 import org.maplevpn.app.ui.Phone
 import org.maplevpn.app.ui.ReportPage
 import org.maplevpn.app.ui.Say
+import org.maplevpn.app.ui.ScanPage
 import org.maplevpn.app.ui.SettingsPage
 import org.maplevpn.app.ui.Strip
 import org.maplevpn.app.ui.Type
@@ -60,13 +63,14 @@ import vpn.maple.mobile.Mobile
 
 private const val HOME = "home"
 private const val LINK = "link"
+private const val SCAN = "scan"
 private const val PATHS = "paths"
 private const val REPORT = "report"
 private const val SETTINGS = "settings"
 private const val APPS = "apps"
 
 class MainActivity : ComponentActivity() {
-    /** A link that was opened or shared into the app. */
+    /** A link that was opened or shared into the app, or the address of a shared picture of its QR code. */
     private val incoming = mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,6 +86,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun accept(intent: Intent) {
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
+            incoming.value = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { it.scheme == "content" }?.toString().orEmpty()
+            return
+        }
         val text = when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -96,6 +104,7 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
     var language by remember { mutableStateOf(Store.language) }
     var page by rememberSaveable { mutableStateOf(if (Store.link.isEmpty()) LINK else HOME) }
     var offered by rememberSaveable { mutableStateOf("") }
+    var picture by remember { mutableStateOf<Uri?>(null) }
     val status by Vpn.status.collectAsState()
     val problem by Vpn.problem.collectAsState()
     val account by Subscription.account.collectAsState()
@@ -166,7 +175,7 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
     Bars(mood)
     val direction = if (w.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalWords provides w, LocalLayoutDirection provides direction) {
-        BackHandler(!home && Store.link.isNotEmpty()) { page = if (page == APPS || page == LINK) SETTINGS else HOME }
+        BackHandler(page == SCAN || !home && Store.link.isNotEmpty()) { page = if (page == SCAN) LINK else if (page == APPS || page == LINK) SETTINGS else HOME }
         AnimatedContent(
             page,
             transitionSpec = {
@@ -185,21 +194,34 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
                 PATHS -> PathsPage(status) { page = HOME }
                 REPORT -> ReportPage { page = HOME }
                 APPS -> AppsPage { page = SETTINGS }
+                SCAN -> ScanPage({ page = LINK }) {
+                    offered = it
+                    page = LINK
+                }
+
                 SETTINGS -> SettingsPage(
-                    account, { page = HOME }, ::language, { page = APPS }, { offered = ""; page = LINK },
+                    account, { page = HOME }, ::language, { page = APPS }, { offered = ""; picture = null; page = LINK },
                     remember(resumed) { Phone.runsInBackground(context) },
                     { runCatching { context.startActivity(Phone.askForBackground()) } }, ::update,
                 )
 
-                else -> Welcome(offered, ::language, if (Store.link.isEmpty()) null else ({ page = SETTINGS })) {
+                else -> Welcome(offered, picture, ::language, { offered = ""; picture = null; page = SCAN }, if (Store.link.isEmpty()) null else ({ page = SETTINGS })) {
                     offered = ""
+                    picture = null
                     Vpn.problem.value = ""
                     Vpn.restart(context)
                     page = HOME
                 }
             }
         }
-        if (incoming.isNotEmpty()) {
+        if (incoming.startsWith("content:")) {
+            SideEffect {
+                offered = ""
+                picture = Uri.parse(incoming)
+                page = LINK
+                onTaken()
+            }
+        } else if (incoming.isNotEmpty()) {
             if (Store.link.isEmpty()) {
                 SideEffect {
                     offered = incoming

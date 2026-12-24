@@ -39,6 +39,10 @@ abstract class Words {
     abstract val paste: String
     abstract val next: String
     abstract val checking: String
+    abstract val scan: String
+    abstract val scanText: String
+    abstract val picture: String
+    abstract val cameraNeeded: String
     abstract val replaceTitle: String
     abstract fun replaceText(host: String): String
     abstract val replace: String
@@ -105,6 +109,7 @@ abstract class Words {
     abstract val noAnswer: String
     abstract val source: String
     abstract val sourceHint: String
+    abstract val designed: String
     abstract val back: String
 
     abstract fun digits(text: String): String
@@ -182,6 +187,9 @@ object English : Words() {
     override fun problem(code: String) = when (code) {
         "permission" -> "The phone needs your permission to use the VPN. Tap the leaf and allow it."
         "bad" -> "This is not a Maple VPN link. Copy the whole link and paste it again."
+        "code" -> "There is no QR code in this picture. Choose a sharp picture that shows the whole code."
+        "badcode" -> "This is not a Maple VPN code. Use the one you were sent."
+        "camera" -> "The camera did not start. Another app may be using it. You can go back and open a picture of the code."
         "link" -> "The server does not know this link. Ask for a new one."
         "disabled" -> "This subscription is off or has ended. Tell the person who gave you the link."
         "network" -> "The server did not answer. Check your internet and try again."
@@ -190,12 +198,16 @@ object English : Words() {
         else -> "It could not start. Try again, and send a report if it happens again."
     }
 
-    override val welcome = "Paste your link"
-    override val welcomeHint = "Copy the link you were sent. It starts with https and is only yours."
+    override val welcome = "Your link or QR code"
+    override val welcomeHint = "Copy the link you were sent and paste it here, or scan its QR code. It is only yours."
     override val linkLabel = "Your link"
     override val paste = "Paste"
     override val next = "Continue"
     override val checking = "Checking the link"
+    override val scan = "Scan code"
+    override val scanText = "Hold the QR code in front of the camera."
+    override val picture = "Open picture"
+    override val cameraNeeded = "The app needs the camera to read the QR code. It uses it for nothing else."
     override val replaceTitle = "Use the new link?"
     override fun replaceText(host: String) = "The app will use the subscription from $host instead of the present one."
     override val replace = "Use it"
@@ -264,6 +276,7 @@ object English : Words() {
     override val noAnswer = "The server did not answer"
     override val source = "Open source"
     override val sourceHint = "Free software under GPLv3. It contains sing-box."
+    override val designed = "Designed and developed by Davood"
     override val back = "Back"
 
     override fun digits(text: String) = text
@@ -297,6 +310,9 @@ object Persian : Words() {
     override fun problem(code: String) = when (code) {
         "permission" -> "گوشی برای VPN از شما اجازه می‌خواهد. روی برگ بزنید و اجازه بدهید."
         "bad" -> "این لینک Maple VPN نیست. کل لینک را کپی کنید و دوباره بچسبانید."
+        "code" -> "در این عکس بارکدی پیدا نشد. عکسی واضح انتخاب کنید که کل بارکد در آن باشد."
+        "badcode" -> "این بارکد Maple VPN نیست. بارکدی را که برایتان فرستاده‌اند نشان بدهید."
+        "camera" -> "دوربین روشن نشد. شاید برنامهٔ دیگری از آن استفاده می‌کند. می‌توانید برگردید و عکس بارکد را انتخاب کنید."
         "link" -> "سرور این لینک را نمی‌شناسد. یک لینک تازه بگیرید."
         "disabled" -> "این اشتراک خاموش یا تمام شده است. به کسی که لینک را داده خبر بدهید."
         "network" -> "سرور جواب نداد. اینترنت را ببینید و دوباره امتحان کنید."
@@ -305,12 +321,16 @@ object Persian : Words() {
         else -> "روشن نشد. دوباره امتحان کنید و اگر باز هم نشد، گزارش بفرستید."
     }
 
-    override val welcome = "لینک خود را بچسبانید"
-    override val welcomeHint = "لینکی را که برایتان فرستاده‌اند کپی کنید. با https شروع می‌شود و فقط مال شماست."
+    override val welcome = "لینک یا بارکد شما"
+    override val welcomeHint = "لینکی را که برایتان فرستاده‌اند کپی کنید و اینجا بچسبانید، یا بارکد آن را اسکن کنید. این لینک فقط مال شماست."
     override val linkLabel = "لینک شما"
     override val paste = "چسباندن"
     override val next = "ادامه"
     override val checking = "در حال بررسی لینک"
+    override val scan = "اسکن بارکد"
+    override val scanText = "بارکد را جلوی دوربین بگیرید."
+    override val picture = "عکس بارکد"
+    override val cameraNeeded = "برنامه برای خواندن بارکد به دوربین نیاز دارد و برای کار دیگری از آن استفاده نمی‌کند."
     override val replaceTitle = "از لینک جدید استفاده شود؟"
     override fun replaceText(host: String) = "برنامه به‌جای اشتراک فعلی، از اشتراک $host استفاده می‌کند."
     override val replace = "استفاده کن"
@@ -379,6 +399,7 @@ object Persian : Words() {
     override val noAnswer = "سرور جواب نداد"
     override val source = "کد باز"
     override val sourceHint = "نرم‌افزار آزاد با مجوز GPLv3. موتور sing-box در آن است."
+    override val designed = "طراحی و توسعه: Davood"
     override val back = "بازگشت"
 
     override fun digits(text: String): String = buildString {

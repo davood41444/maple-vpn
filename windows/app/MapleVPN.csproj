@@ -8,14 +8,15 @@
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>MapleVPN</AssemblyName>
     <RootNamespace>Maple</RootNamespace>
     <ApplicationIcon>maple.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>Maple VPN</Product>
     <AssemblyTitle>Maple VPN</AssemblyTitle>
-    <Company>Maple VPN</Company>
-    <Copyright>GPL-3.0-or-later</Copyright>
+    <Company>Davood</Company>
+    <Copyright>Designed and developed by Davood. GPL-3.0-or-later</Copyright>
     <Version>$(MapleVersion)</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DebugType>none</DebugType>

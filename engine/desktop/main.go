@@ -31,8 +31,11 @@ type command struct {
 	Device string `json:"device"`
 	Path   string `json:"path"`
 	Direct bool   `json:"direct"`
-	Local  bool   `json:"local"` // Iranian sites around the VPN
-	Tag    string `json:"tag"`   // comes back with the answer to "fetch"
+	Local  bool   `json:"local"`  // Iranian sites around the VPN
+	Tag    string `json:"tag"`    // comes back with the answer to "fetch" and "scan"
+	Pixels []byte `json:"pixels"` // a grey picture
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
 }
 
 const file = "windows-x64"
@@ -55,7 +58,7 @@ func main() {
 		}
 	}()
 	lines := bufio.NewScanner(os.Stdin)
-	lines.Buffer(make([]byte, 64<<10), 1<<20)
+	lines.Buffer(make([]byte, 64<<10), 32<<20) // a picture is one line
 	for lines.Scan() {
 		var c command
 		if json.Unmarshal(lines.Bytes(), &c) != nil {
@@ -111,6 +114,13 @@ func handle(c command) {
 			return
 		}
 		say(map[string]any{"ev": "link", "ok": true, "link": base})
+	case "scan": // the tag "camera" means that more pictures follow
+		link, err := core.Scan(c.Pixels, c.Width, c.Height, c.Width, c.Tag != "camera")
+		if err != nil {
+			say(map[string]any{"ev": "scan", "ok": false, "error": err.Error(), "tag": c.Tag})
+			return
+		}
+		say(map[string]any{"ev": "scan", "ok": true, "link": link, "tag": c.Tag})
 	case "fetch":
 		p, changed, err := core.Fetch(c.Dir, c.Link, c.Direct)
 		if err != nil {

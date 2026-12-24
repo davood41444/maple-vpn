@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -144,9 +145,9 @@ private fun Figure(label: String, value: String, mood: Mood, modifier: Modifier)
 @Composable
 private fun Actions(mood: Mood, onPaths: () -> Unit, onReport: () -> Unit) {
     val w = LocalWords.current
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-        Button(w.paths, mood.plate, mood.text, Modifier.weight(1f), Lines.paths, onClick = onPaths)
-        Button(w.report, mood.plate, mood.text, Modifier.weight(1.4f), Lines.report, onClick = onReport)
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) {
+        Button(w.paths, mood.plate, mood.text, Modifier.weight(1f).fillMaxHeight(), Lines.paths, onClick = onPaths)
+        Button(w.report, mood.plate, mood.text, Modifier.weight(1.4f).fillMaxHeight(), Lines.report, onClick = onReport)
     }
     Spacer(Modifier.height(18.dp))
 }

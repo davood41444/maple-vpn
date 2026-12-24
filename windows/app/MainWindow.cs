@@ -9,6 +9,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -58,7 +59,7 @@ namespace Maple
         string updateState = ""; // "", a percentage, "installing" or an error code
 
         // the screen
-        enum Page { Home, Link, Paths, Settings, Report }
+        enum Page { Home, Link, Scan, Paths, Settings, Report }
         Page page;
         readonly Grid root = new Grid();
         readonly Water water;
@@ -101,7 +102,9 @@ namespace Maple
             tray.BalloonTipClicked += (s, e) => Appear();
             clock.Tick += (s, e) => EverySecond();
             clock.Start();
-            KeyDown += (s, e) => { if (e.Key == Key.Escape && page != Page.Home && store.Link != "") Go(Page.Home); };
+            KeyDown += (s, e) => { if (e.Key == Key.Escape && page == Page.Scan) Go(Page.Link); else if (e.Key == Key.Escape && page != Page.Home && store.Link != "") Go(Page.Home); };
+            // the camera must not stay on when nobody sees the window
+            StateChanged += (s, e) => { if (WindowState == WindowState.Minimized && page == Page.Scan) Go(Page.Link); };
             SystemEvents.PowerModeChanged += Power;
             SystemEvents.UserPreferenceChanged += Preference;
 
@@ -195,6 +198,9 @@ namespace Maple
                     break;
                 case "link":
                     if (ok) { newLink = o.Text("link"); Fetch(newLink, "link"); } else LinkAnswer("bad");
+                    break;
+                case "scan":
+                    scanned(ok ? o.Text("link") : "", o.Text("error") == "bad link" ? "badcode" : "code", o.Text("tag"));
                     break;
                 case "reported":
                     reportState = ok ? "sent" : "failed";
@@ -361,6 +367,7 @@ namespace Maple
         {
             e.Cancel = true;
             if (phase == Phase.Off) { Leave(); return; }
+            if (page == Page.Scan) Go(Page.Link);
             Hide();
             if (store.TrayHintShown) return;
             store.TrayHintShown = true;
@@ -472,12 +479,16 @@ namespace Maple
 
         void Go(Page next)
         {
+            current?.Stop();
+            current = null;
             page = next;
             refresh = () => { };
+            scanned = (link, error, tag) => { };
             FrameworkElement content;
             switch (next)
             {
                 case Page.Link: content = LinkPage(); break;
+                case Page.Scan: content = ScanPage(); break;
                 case Page.Paths: content = PathsPage(); break;
                 case Page.Settings: content = SettingsPage(); break;
                 case Page.Report: content = ReportPage(); break;
@@ -602,7 +613,7 @@ namespace Maple
             var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, 0, 44, 8), MinHeight = 46 };
             if (back)
             {
-                var b = Ui.Button(this, null, () => Go(page == Page.Link ? Page.Settings : Page.Home), "LinkButton", "back");
+                var b = Ui.Button(this, null, () => Go(page == Page.Scan ? Page.Link : page == Page.Link ? Page.Settings : Page.Home), "LinkButton", "back");
                 b.VerticalAlignment = VerticalAlignment.Center;
                 AutomationProperties.SetName(b, w.Back);
                 top.Children.Add(b);
@@ -693,8 +704,9 @@ namespace Maple
             return Frame(w.ReportTitle, true, note, Ui.Say(w.ReportHint, 12.5, "", "Soft").At(0, 10, 0, 14), send, failed);
         }
 
-        string newLink = "", linkProblem = "";
+        string newLink = "", linkProblem = "", scannedLink = "";
         bool linkBusy;
+        Action<string, string, string> scanned = (link, error, tag) => { }; // what the engine has found in a picture
 
         FrameworkElement LinkPage()
         {
@@ -710,43 +722,116 @@ namespace Maple
                 Redraw();
                 if (!engine.Send(new { cmd = "link", link = field.Text })) LinkAnswer("missing");
             }
+            void Read(BitmapSource picture)
+            {
+                if (picture == null) { LinkAnswer("code"); return; }
+                linkBusy = true;
+                linkProblem = "";
+                Redraw();
+                if (!SendPicture(Pictures.Grey(picture, out int width, out int height), width, height, "picture")) LinkAnswer("missing");
+            }
+            scanned = (link, error, tag) =>
+            {
+                if (tag != "picture") return;
+                LinkAnswer(link == "" ? error : null);
+                if (link == "") return;
+                field.Text = link;
+                Check();
+            };
             var paste = Ui.Button(this, w.Paste, () =>
             {
-                try { field.Text = Clipboard.GetText().Trim(); }
+                try
+                {
+                    string text = Clipboard.GetText().Trim();
+                    var picture = text == "" ? Pictures.Copied() : null;
+                    if (picture != null) { Read(picture); return; }
+                    field.Text = text;
+                }
                 catch (ExternalException) { return; } // another program holds the clipboard
                 Check();
-            }, icon: "paste").At(0, 0, 12);
+            }, icon: "paste");
             var label = Ui.Say("", 15, "medium", "");
             var next = Ui.Button(this, null, Check, "InkButton");
             next.Content = label;
             field.KeyDown += (s, e) => { if (e.Key == Key.Enter) Check(); };
             var problemText = Ui.Say("", 14.5, "medium").At(0, 10, 0, 0);
-            var buttons = new Grid { Margin = new Thickness(0, 16, 0, 0) };
-            buttons.ColumnDefinitions.Add(new ColumnDefinition());
-            buttons.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) });
-            Grid.SetColumn(next, 1);
-            buttons.Children.Add(paste);
-            buttons.Children.Add(next);
+            var buttons = Ui.Pair(paste, next, 1.3).At(0, 16, 0, 0);
+            var scan = Ui.Button(this, w.Scan, () => Go(Page.Scan), icon: "scan");
+            var open = Ui.Button(this, w.Picture, () =>
+            {
+                var choose = new OpenFileDialog { Title = w.Picture, Filter = w.Picture + Pictures.Filter };
+                if (choose.ShowDialog(this) == true) Read(Pictures.Open(choose.FileName));
+            }, icon: "picture");
+            var codes = Ui.Pair(scan, open, 1).At(0, 12, 0, 0);
             refresh = () =>
             {
                 label.Text = linkBusy ? w.Checking : w.Next;
                 AutomationProperties.SetName(next, label.Text);
                 next.IsEnabled = !linkBusy && field.Text.Trim() != "";
-                paste.IsEnabled = !linkBusy;
+                paste.IsEnabled = codes.IsEnabled = !linkBusy;
                 problemText.Text = linkProblem == "" ? "" : w.Problem(linkProblem);
                 problemText.Visibility = linkProblem == "" ? Visibility.Collapsed : Visibility.Visible;
             };
             field.TextChanged += (s, e) => refresh();
-            var content = new List<UIElement> { Ui.Say(w.WelcomeHint, 14.5, "", "Soft").At(0, 0, 0, 14), field, problemText, buttons };
+            if (scannedLink != "") // the camera has just seen it
+            {
+                field.Text = scannedLink;
+                scannedLink = "";
+                Dispatcher.BeginInvoke(new Action(Check));
+            }
+            var content = new List<UIElement> { Ui.Say(w.WelcomeHint, 14.5, "", "Soft").At(0, 0, 0, 14), field, problemText, buttons, codes };
             bool first = store.Link == "";
-            if (first) content.Add(LanguageChoice().At(0, 34, 0, 0));
+            if (first) content.Add(LanguageChoice().At(0, 30, 0, 0));
             return Frame(first ? w.Welcome : w.ChangeLink, !first, content.ToArray());
         }
+
+        bool SendPicture(byte[] grey, int width, int height, string tag) => engine.Send(new { cmd = "scan", tag, width, height, pixels = Convert.ToBase64String(grey) });
+
+        /// <summary>The webcam looks for the QR code of a link. What it sees is shown in the colours of the app.</summary>
+        FrameworkElement ScanPage()
+        {
+            var shades = new BitmapPalette(Enumerable.Range(0, 256).Select(i => Color.FromRgb((byte)(23 + i * 210 / 255), (byte)(33 + i * 204 / 255), (byte)(36 + i * 202 / 255))).ToList());
+            WriteableBitmap picture = null;
+            var glass = new ImageBrush { Stretch = Stretch.UniformToFill, RelativeTransform = new ScaleTransform(w.Rtl ? 1 : -1, 1, .5, .5) }; // like a mirror, which is easier to aim; Persian pages are mirrored already
+            var corners = Ui.Icon("corners", 190);
+            TextElement.SetForeground(corners, new SolidColorBrush(Color.FromRgb(255, 217, 138)));
+            var finder = new Border { Height = 330, CornerRadius = new CornerRadius(28, 28, 28, 8), Background = new SolidColorBrush(Color.FromRgb(23, 33, 36)) };
+            finder.Child = new Border { CornerRadius = finder.CornerRadius, Background = glass, Child = corners };
+            var text = Ui.Say(w.ScanText, 14.5, "", "Soft").At(0, 0, 0, 14);
+            bool asked = false; // the engine looks at one picture at a time
+            Camera camera = null;
+            camera = new Camera(testFilm, (grey, width, height) => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (camera != current) return;
+                if (picture == null || picture.PixelWidth != width || picture.PixelHeight != height)
+                    glass.ImageSource = picture = new WriteableBitmap(width, height, 96, 96, PixelFormats.Indexed8, shades);
+                picture.WritePixels(new Int32Rect(0, 0, width, height), grey, width, 0);
+                if (!asked) asked = SendPicture(grey, width, height, "camera");
+            })), error => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (camera != current) return;
+                finder.Visibility = Visibility.Collapsed;
+                text.Text = w.Problem(error);
+                text.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+            })));
+            current = camera;
+            scanned = (link, error, tag) =>
+            {
+                if (tag != "camera" || camera != current) return;
+                asked = false;
+                if (link != "") { scannedLink = link; Go(Page.Link); }
+                else if (error == "badcode") text.Text = w.Problem(error);
+            };
+            return Frame(w.Scan, true, text, finder);
+        }
+
+        Camera current;
+        readonly string testFilm = Environment.GetEnvironmentVariable("MAPLE_TEST_FILM"); // instead of the webcam
 
         void LinkAnswer(string error)
         {
             linkBusy = false;
-            linkProblem = error;
+            linkProblem = error ?? "";
             if (error == "")
             {
                 store.Link = newLink;
@@ -809,6 +894,7 @@ namespace Maple
                 Redraw();
             }));
             list.Add(Ui.Line(this, w.Source, Ui.Say(w.SourceHint, 12.5, "", "Soft"), false, Setup.Source == "" ? (Action)null : () => Process.Start(new ProcessStartInfo("explorer.exe", Setup.Source))));
+            list.Add(Ui.Say(w.Designed, 12.5, "", "Soft").At(0, 10, 0, 0));
             refresh = () => check.Text = checking ? "…" : checkState == "" ? w.CheckUpdate : checkState == "newest" ? w.UpToDate : w.NoAnswer;
             return Frame(w.Settings, true, list.ToArray());
         }

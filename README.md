@@ -3,7 +3,10 @@
 A small VPN app for Android and Windows, in English and Persian. It has one button. The app measures every path to your
 own servers while you use it and moves to the fastest one that works, without dropping what you are doing.
 
-You need a link from the person who runs your server. The app does not sell or offer access to any server.
+You need a link from the person who runs your server. Paste it, scan its QR code with the camera, or open a picture of
+the code. The app does not sell or offer access to any server.
+
+Designed and developed by **Davood**.
 
 **[فارسی](#فارسی)**
 
@@ -54,7 +57,8 @@ problem reports to `report`. The format is described in [`engine/core/profile.go
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). The engine is built on [sing-box](https://github.com/SagerNet/sing-box)
 (GPL-3.0-or-later). Maple VPN is a separate project: the authors of sing-box did not make it and do not endorse it.
-The font is [Vazirmatn](https://github.com/rastikerdar/vazirmatn) (SIL Open Font License 1.1,
+QR codes are read with [gozxing](https://github.com/makiuchi-d/gozxing) (MIT), a port of
+[ZXing](https://github.com/zxing/zxing) (Apache-2.0). The font is [Vazirmatn](https://github.com/rastikerdar/vazirmatn) (SIL Open Font License 1.1,
 [text](design/Vazirmatn-OFL.txt)).
 
 ## فارسی
@@ -64,8 +68,11 @@ The font is [Vazirmatn](https://github.com/rastikerdar/vazirmatn) (SIL Open Font
 یک برنامهٔ ساده برای اندروید و ویندوز، به فارسی و انگلیسی، با یک دکمه. برنامه همهٔ راه‌های رسیدن به سرور خودتان را هنگام
 استفاده می‌سنجد و خودش به سریع‌ترین راهی می‌رود که کار می‌کند.
 
-برای استفاده باید از کسی که سرور را اداره می‌کند یک لینک گرفته باشید. این برنامه هیچ سروری نمی‌فروشد و در اختیار نمی‌گذارد.
+برای استفاده باید از کسی که سرور را اداره می‌کند یک لینک گرفته باشید. لینک را بچسبانید، بارکد آن را با دوربین اسکن کنید، یا عکس
+بارکد را باز کنید. این برنامه هیچ سروری نمی‌فروشد و در اختیار نمی‌گذارد.
 
 آخرین نسخه را از [این صفحه](../../releases/latest) بگیرید. بعد از آن برنامه خودش خبر نسخهٔ جدید را می‌دهد و با یک لمس نصب می‌کند.
+
+طراحی و توسعه: **Davood**
 
 </div>

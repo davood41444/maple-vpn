@@ -9,3 +9,4 @@ for d in core mobile desktop release; do [ -d "$here/$d" ] && cp -r "$here/$d" "
 if ! grep -q "protocol/smart" "$src/include/registry.go"; then
   sed -i 's#^\t"github.com/sagernet/sing-box/protocol/snell"#\t"github.com/sagernet/sing-box/protocol/smart"\n&#; s#^\tgroup.RegisterURLTest(registry)#&\n\tsmart.RegisterOutbound(registry)#' "$src/include/registry.go"
 fi
+grep -q makiuchi-d/gozxing "$src/go.mod" || (cd "$src" && go get github.com/makiuchi-d/gozxing@v0.1.1) # reads QR codes

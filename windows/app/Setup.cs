@@ -51,7 +51,7 @@ namespace Maple
             {
                 key.SetValue("DisplayName", "Maple VPN");
                 key.SetValue("DisplayVersion", Version);
-                key.SetValue("Publisher", "Maple VPN");
+                key.SetValue("Publisher", "Davood");
                 key.SetValue("DisplayIcon", Exe);
                 key.SetValue("InstallLocation", Folder);
                 key.SetValue("UninstallString", "\"" + Exe + "\" --uninstall");

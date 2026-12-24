@@ -81,7 +81,7 @@ fun PathsPage(status: Status, onBack: () -> Unit) {
             val best = members.firstOrNull { it.active } ?: members.firstOrNull { it.alive } ?: members.first()
             Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 val used = members.any { it.active }
-                Box(Modifier.size(10.dp).clip(CircleShape).background(if (used) mood.used else if (best.alive) mood.soft else Alert))
+                Box(Modifier.size(10.dp).clip(CircleShape).background(if (used) mood.used else if (best.alive) mood.soft else mood.alert))
                 Column(Modifier.weight(1f)) {
                     Say(describe(family, status.paths, w), Type.strong, mood.text)
                     Say(family, Type.small.copy(textDirection = TextDirection.Ltr), mood.soft)
@@ -143,7 +143,7 @@ fun ReportPage(onBack: () -> Unit) {
                 }
             }
         }
-        if (state == "failed") Say(w.notSent, Type.body, Alert, Modifier.padding(top = 14.dp))
+        if (state == "failed") Say(w.notSent, Type.body, mood.alert, Modifier.padding(top = 14.dp))
     }
 }
 
@@ -213,6 +213,7 @@ fun SettingsPage(
         Setting(w.source, w.sourceHint, mood, if (BuildConfig.SOURCE_URL.isEmpty()) null else ({
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.SOURCE_URL))) }
         }))
+        Say(w.designed, Type.small, mood.soft, Modifier.padding(top = 14.dp))
     }
 }
 

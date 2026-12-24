@@ -61,6 +61,13 @@ func Version() string { return core.Version }
 // ParseLink returns the clean link or fails.
 func ParseLink(text string) (link string, err error) { return core.ParseLink(text) }
 
+// Scan returns the link in the QR code of a grey picture, one byte per pixel. The error is "no code" or "bad link".
+// The pictures of a running camera are not looked at thoroughly.
+func Scan(pix []byte, width, height, stride int32, thorough bool) (link string, err error) {
+	onGo(func() { link, err = core.Scan(pix, int(width), int(height), int(stride), thorough) })
+	return
+}
+
 // Fetch gets the profile. The result is JSON: {"changed":bool,"profile":{...}}. The error is a short code.
 func Fetch(link string, direct bool) (result string, err error) {
 	onGo(func() {
