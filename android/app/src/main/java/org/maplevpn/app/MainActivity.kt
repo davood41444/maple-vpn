@@ -154,7 +154,7 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
     }
 
     val askInstall = rememberLauncherForActivityResult(StartActivityForResult()) {
-        if (Updates.permission() == null) scope.launch { Updates.install() }
+        if (Updates.permission() == null) scope.launch { Updates.install() } else Updates.failed("source")
     }
 
     fun update() {

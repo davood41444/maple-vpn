@@ -52,7 +52,7 @@ class InstallReceiver : BroadcastReceiver() {
                 }
 
             PackageInstaller.STATUS_SUCCESS -> Unit // the new version takes over
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.failed("")
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.failed("stopped") // by the user, or by a message that looks like the only way
             else -> Updates.failed("install")
         }
     }

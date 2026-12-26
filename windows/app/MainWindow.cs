@@ -51,7 +51,7 @@ namespace Maple
         List<Dictionary<string, object>> changes = new List<Dictionary<string, object>>();
         Dictionary<string, object> account;
         double downRate, upRate;
-        DateTime rateAt, searchingSince, asked;
+        DateTime rateAt, searchingSince, asked, looked;
         readonly List<DateTime> crashes = new List<DateTime>();
 
         // updates
@@ -210,7 +210,7 @@ namespace Maple
                     break;
                 case "update":
                     offer = ok && o.Text("version") != "" ? o : null;
-                    if (ok) { store.UpdateChecked = Now; store.Save(); }
+                    if (ok && offer == null) { store.UpdateChecked = Now; store.Save(); } // an offer is not stored: it has to come back after a restart
                     checkState = !ok ? "failed" : "newest";
                     updateState = "";
                     if (checking && offer != null && page == Page.Settings) Go(Page.Home);
@@ -328,12 +328,18 @@ namespace Maple
             if (phase == Phase.On) water.Push(downRate);
             if (page == Page.Paths && IsVisible && phase != Phase.Off) engine.Tell(new { cmd = "details" });
             if (IsVisible) Redraw();
+            // A new version: asked soon after the window opens, connected or not. Without an answer again after five minutes.
+            if (store.Link != "" && (phase == Phase.On || IsVisible) && !checking && updateState == "" && offer == null
+                && Now - store.UpdateChecked > (IsVisible ? 6 * 3600 : 86400) && (now - looked).TotalSeconds > 300)
+            {
+                looked = now;
+                engine.Send(new { cmd = "check", dir = Folder });
+            }
             if (store.Link == "" || (now - asked).TotalSeconds < 60) return;
             // Keeps the profile fresh. While no path works the servers may have moved: ask the panel around the VPN.
             bool lost = wanted && phase != Phase.On && !offline && (now - searchingSince).TotalSeconds > 8;
             bool old = (phase == Phase.On || IsVisible) && Now - account.Number("fetched") > (IsVisible ? 1800 : 6 * 3600);
             if (lost || old) { asked = now; Fetch(store.Link, "care", lost); }
-            else if (phase == Phase.On && Now - store.UpdateChecked > 86400 && updateState == "" && offer == null) { asked = now; engine.Send(new { cmd = "check", dir = Folder }); }
         }
 
         static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();

@@ -197,6 +197,8 @@ object English : Words() {
         "network" -> "The server did not answer. Check your internet and try again."
         "download" -> "The update could not be downloaded. Try again."
         "install" -> "The phone refused the update. Try again."
+        "stopped" -> "The update was not installed. Tap Update again. If Google Play Protect shows a message, tap More details, then Install without scanning."
+        "source" -> "The phone does not let Maple install its update yet. Tap Update again, switch on \"Allow from this source\" and come back."
         else -> "It could not start. Try again, and send a report if it happens again."
     }
 
@@ -322,6 +324,8 @@ object Persian : Words() {
         "network" -> "سرور جواب نداد. اینترنت را ببینید و دوباره امتحان کنید."
         "download" -> "نسخهٔ جدید دانلود نشد. دوباره امتحان کنید."
         "install" -> "گوشی نسخهٔ جدید را نصب نکرد. دوباره امتحان کنید."
+        "stopped" -> "نسخهٔ جدید نصب نشد. دوباره «به‌روزرسانی» را بزنید. اگر پیام «سپر ایمنی Google Play» آمد، اول «جزئیات بیشتر» و بعد «نصب بدون اسکن» را بزنید."
+        "source" -> "گوشی هنوز اجازه نمی‌دهد Maple نسخهٔ جدیدش را نصب کند. دوباره «به‌روزرسانی» را بزنید، اجازهٔ نصب از این منبع را روشن کنید و برگردید."
         else -> "روشن نشد. دوباره امتحان کنید و اگر باز هم نشد، گزارش بفرستید."
     }
 

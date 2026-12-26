@@ -26,18 +26,21 @@ object Updates {
     /** Percent of the running download, -1 = none, 101 = the phone is installing it. */
     val progress = MutableStateFlow(-1)
     val problem = MutableStateFlow("")
+    private var found = 0L
 
     private val abi = Build.SUPPORTED_ABIS.first { it in setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
 
     /** Asks at most every six hours, unless the user wants to know now. False when the server did not answer. */
     fun check(now: Boolean = false): Boolean {
-        if (!now && System.currentTimeMillis() - Store.updateChecked < 6 * 3600_000L) return true
+        if (!now && System.currentTimeMillis() - maxOf(Store.updateChecked, found) < 6 * 3600_000L) return true
         val answer = try {
             Mobile.checkUpdate(abi)
         } catch (_: Exception) {
             return false
         }
-        Store.updateChecked = System.currentTimeMillis()
+        // An offer is not stored: the app has to ask again after a restart, or the offer would be gone for hours.
+        found = System.currentTimeMillis()
+        if (answer.isEmpty()) Store.updateChecked = found
         offer.value = answer.takeIf { it.isNotEmpty() }?.let {
             val o = JSONObject(it)
             val notes = o.optJSONObject("notes")
