@@ -27,6 +27,7 @@ type Profile struct {
 	Local   []string                     `json:"local"` // names that work better without the VPN: Iranian sites
 	Notice  map[string]string            `json:"notice"`
 	Update  string                       `json:"update"`
+	Foreign bool                         `json:"foreign,omitempty"` // the servers of somebody else, see foreign.go
 	Config  json.RawMessage              `json:"config,omitempty"`
 	Fetched int64                        `json:"fetched"`
 }
@@ -51,6 +52,9 @@ func LoadProfile(dir string) (*Profile, error) {
 // Fetch downloads the profile of a subscription and keeps it. changed tells whether the connection settings differ from
 // the stored ones. Errors are short codes for the user interface: link, disabled, network, server.
 func Fetch(dir, base string, direct bool) (p *Profile, changed bool, err error) {
+	if isForeign(base) {
+		return storeForeign(dir, base)
+	}
 	old, _ := LoadProfile(dir)
 	addresses := []string{base}
 	var hints map[string][]string

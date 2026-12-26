@@ -1,4 +1,4 @@
 {
-  "fa": "حالا یک دکمهٔ «اتصال» هم هست. نصب روی ویندوز از نو ساخته شده است. اگر مسیری وصل باشد ولی سایت‌ها را باز نکند، برنامه خودش می‌فهمد و مسیر را عوض می‌کند. زمان و سرعت اتصال هم درست نشان داده می‌شود.",
-  "en": "There is a Connect button now. The Windows app has a new installer. When a path is up but opens no websites, the app notices it and moves on by itself. The connection time and the speed are shown correctly."
+  "fa": "راه‌های اتصال تازه برای وقتی که فیلترینگ شدیدتر می‌شود؛ برنامه خودش هر وقت لازم باشد از آن‌ها استفاده می‌کند. لینک و بارکد سرورهای دیگر (vless، vmess، trojan، ss، hysteria2 و tuic) هم کار می‌کند.",
+  "en": "New ways to connect for days with heavier filtering; the app uses them by itself when they are needed. Links and QR codes of other servers (vless, vmess, trojan, ss, hysteria2, tuic) work too."
 }

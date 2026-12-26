@@ -1,0 +1,51 @@
+//go:build with_utls
+
+package tls
+
+import (
+	"context"
+	"crypto/x509"
+	"errors"
+	"net"
+
+	utls "github.com/metacubex/utls"
+)
+
+// ECHHandshake (Maple VPN, copied here by engine/sync.sh) opens a TLS connection. A server that does not know our ECH key
+// answers in the public name of that key and sends the right one: newKey. The library would check the certificate of this
+// answer against the hidden name, which cannot fit, so it is checked here. After such an answer there is never a connection.
+func ECHHandshake(ctx context.Context, raw net.Conn, config Config) (conn net.Conn, newKey []byte, err error) {
+	c, ok := config.Clone().(*UTLSClientConfig)
+	if !ok {
+		return nil, nil, errors.New("tls: a browser fingerprint is needed")
+	}
+	c.config.EncryptedClientHelloRejectionVerify = func(utls.ConnectionState) error { return nil } // see below
+	ctx, cancel := context.WithTimeout(ctx, c.handshakeTimeout)
+	defer cancel()
+	client, err := c.Client(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err = client.HandshakeContext(ctx); err == nil {
+		return client, nil, nil
+	}
+	var changed *utls.ECHRejectionError
+	if !errors.As(err, &changed) || len(changed.RetryConfigList) == 0 {
+		return nil, nil, err
+	}
+	state := client.ConnectionState()
+	if len(state.PeerCertificates) == 0 || state.ServerName == "" || state.ServerName == c.serverName {
+		return nil, nil, err
+	}
+	options := x509.VerifyOptions{Roots: c.config.RootCAs, DNSName: state.ServerName, Intermediates: x509.NewCertPool()}
+	if c.config.Time != nil {
+		options.CurrentTime = c.config.Time()
+	}
+	for _, more := range state.PeerCertificates[1:] {
+		options.Intermediates.AddCert(more)
+	}
+	if _, wrong := state.PeerCertificates[0].Verify(options); wrong != nil {
+		return nil, nil, wrong
+	}
+	return nil, changed.RetryConfigList, err
+}

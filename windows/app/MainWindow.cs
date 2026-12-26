@@ -729,13 +729,14 @@ namespace Maple
                 engine.Send(new { cmd = "report", dir = Folder, link = store.Link, device = "Windows PC", note = note.Text });
             }, "InkButton");
             send.Content = label;
-            var failed = Ui.Say(w.NotSent, 14.5).At(0, 12, 0, 0);
+            bool foreign = account.Flag("foreign"); // nobody to send it to
+            var failed = Ui.Say(foreign ? w.ForeignReport : w.NotSent, 14.5).At(0, 12, 0, 0);
             refresh = () =>
             {
                 label.Text = reportState == "sending" ? w.Sending : reportState == "sent" ? w.Sent : w.Send;
                 AutomationProperties.SetName(send, label.Text);
-                send.IsEnabled = reportState != "sending" && reportState != "sent";
-                failed.Visibility = reportState == "failed" ? Visibility.Visible : Visibility.Collapsed;
+                send.IsEnabled = !foreign && reportState != "sending" && reportState != "sent";
+                failed.Visibility = foreign || reportState == "failed" ? Visibility.Visible : Visibility.Collapsed;
             };
             note.Loaded += (s, e) => note.Focus();
             return Frame(w.ReportTitle, true, note, Ui.Say(w.ReportHint, 12.5, "", "Soft").At(0, 10, 0, 14), send, failed);
@@ -921,6 +922,7 @@ namespace Maple
                 long quota = account.Number("quota"), expire = account.Number("expire");
                 string mark = w.Rtl ? "\u200F" : ""; // keeps a Latin name and the number after it in order
                 string text = mark + account.Text("name") + mark + " · " + w.Usage(w.Size(account.Number("used")), quota > 0 ? w.Size(quota) : null) + "\n" + w.Until(expire > 0 ? w.Date(expire) : null);
+                if (account.Flag("foreign")) text = (account.Text("name") != "" ? mark + account.Text("name") + mark + "\n" : "") + w.Foreign;
                 list.Add(Ui.Line(this, w.Subscription, Ui.Say(text, 12.5, "", "Soft"), false, null));
             }
             list.Add(Ui.Line(this, w.ChangeLink, null, true, () => Go(Page.Link)));

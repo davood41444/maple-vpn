@@ -29,6 +29,7 @@ import (
 	"github.com/sagernet/sing-box/protocol/tun"
 	"github.com/sagernet/sing-box/protocol/vless"
 	"github.com/sagernet/sing-box/protocol/vmess"
+	"github.com/sagernet/sing-box/protocol/xhttp"
 	_ "github.com/sagernet/sing-box/transport/v2rayquic" // makes the QUIC protocols available
 )
 
@@ -52,6 +53,7 @@ func registries(ctx context.Context) context.Context {
 	anytls.RegisterOutbound(out)
 	hysteria2.RegisterOutbound(out)
 	tuic.RegisterOutbound(out)
+	xhttp.RegisterOutbound(out)
 
 	resolvers := dns.NewTransportRegistry()
 	transport.RegisterTCP(resolvers)

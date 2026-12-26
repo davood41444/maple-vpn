@@ -39,7 +39,7 @@ namespace Maple
 
         // settings
         public string Settings, Language, Exit, ExitHint, Automatic, StartWithWindows, StartWithWindowsHint, LocalSkip, LocalSkipHint;
-        public string Subscription, ChangeLink, Version, CheckUpdate, UpToDate, NoAnswer, Source, SourceHint, Designed, Back, Minimize, CloseWindow;
+        public string Subscription, Foreign, ForeignReport, ChangeLink, Version, CheckUpdate, UpToDate, NoAnswer, Source, SourceHint, Designed, Back, Minimize, CloseWindow;
         public abstract string Usage(string used, string quota);
         public abstract string Until(string date);
 
@@ -86,7 +86,7 @@ namespace Maple
             Stuck = "No open path"; StuckHint = "It keeps trying. Another network may work.";
             Connect = "Connect"; Disconnect = "Disconnect"; Cancel = "Cancel"; Download = "Download"; Upload = "Upload"; Duration = "Connected for";
             TrayHint = "Maple VPN keeps running here. Click the leaf to open it again."; OpenWindow = "Open"; Quit = "Quit";
-            Welcome = "Your link or QR code"; WelcomeHint = "Copy the link you were sent and paste it here, or scan its QR code. It is only yours.";
+            Welcome = "Your link or QR code"; WelcomeHint = "Copy the link you were sent and paste it here, or scan its QR code. It is only yours. Links to other servers (vless, vmess, trojan, ss, hysteria2, tuic) work too.";
             Paste = "Paste"; Next = "Continue"; Checking = "Checking the link";
             Scan = "Scan code"; ScanText = "Hold the QR code in front of the camera."; Picture = "Open picture";
             UpdateNow = "Update"; Installing = "Installing"; GotIt = "Got it";
@@ -99,7 +99,8 @@ namespace Maple
             Settings = "Settings"; Language = "Language"; Exit = "Exit country"; ExitHint = "Websites see you in this country."; Automatic = "Automatic";
             StartWithWindows = "Start with Windows"; StartWithWindowsHint = "Connects by itself when you sign in.";
             LocalSkip = "Iranian sites without the VPN"; LocalSkipHint = "Banks and shops in Iran often refuse a foreign address.";
-            Subscription = "Subscription"; ChangeLink = "Change link"; Version = "Version"; CheckUpdate = "Check for updates";
+            Subscription = "Subscription"; Foreign = "Server of somebody else. Its owner can see which websites you open."; ForeignReport = "A report can only be sent for your own subscription, not for a server of somebody else.";
+            ChangeLink = "Change link"; Version = "Version"; CheckUpdate = "Check for updates";
             UpToDate = "You have the newest version"; NoAnswer = "The server did not answer";
             Source = "Open source"; SourceHint = "Free software under GPLv3. It contains sing-box."; Designed = "Designed and developed by Davood";
             Back = "Back"; Minimize = "Minimize"; CloseWindow = "Close";
@@ -112,9 +113,9 @@ namespace Maple
         {
             switch (code)
             {
-                case "bad": return "This is not a Maple VPN link. Copy the whole link and paste it again.";
+                case "bad": return "Maple cannot use this link. Copy the whole link and paste it again.";
                 case "code": return "There is no QR code in this picture. Choose a sharp picture that shows the whole code.";
-                case "badcode": return "This is not a Maple VPN code. Use the one you were sent.";
+                case "badcode": return "Maple cannot use this code. Show the one you were sent.";
                 case "camera": return "The camera did not start. Another program may be using it. You can go back and open a picture of the code.";
                 case "nocamera": return "This computer has no camera. Go back and open a picture of the code.";
                 case "cameraoff": return "Windows does not let programs use the camera. Allow it in Settings, Privacy, Camera, or go back and open a picture of the code.";
@@ -160,7 +161,7 @@ namespace Maple
             Stuck = "فعلاً هیچ مسیری باز نیست"; StuckHint = "همچنان امتحان می‌کند. شاید با یک اینترنت دیگر باز شود.";
             Connect = "اتصال"; Disconnect = "قطع اتصال"; Cancel = "لغو"; Download = "سرعت دریافت"; Upload = "سرعت ارسال"; Duration = "مدت اتصال";
             TrayHint = "Maple VPN اینجا کنار ساعت کار می‌کند. برای باز کردنش روی برگ کلیک کنید."; OpenWindow = "باز کردن"; Quit = "خروج";
-            Welcome = "لینک یا بارکد شما"; WelcomeHint = "لینکی را که برایتان فرستاده‌اند کپی کنید و اینجا بچسبانید، یا بارکد آن را اسکن کنید. این لینک فقط مال شماست.";
+            Welcome = "لینک یا بارکد شما"; WelcomeHint = "لینکی را که برایتان فرستاده‌اند کپی کنید و اینجا بچسبانید، یا بارکد آن را اسکن کنید. این لینک فقط مال شماست. لینک سرورهای دیگر (vless، vmess، trojan، ss، hysteria2 و tuic) هم کار می‌کند.";
             Paste = "چسباندن"; Next = "ادامه"; Checking = "در حال بررسی لینک";
             Scan = "اسکن بارکد"; ScanText = "بارکد را جلوی دوربین بگیرید."; Picture = "عکس بارکد";
             UpdateNow = "به‌روزرسانی"; Installing = "در حال نصب"; GotIt = "دیدم";
@@ -173,7 +174,8 @@ namespace Maple
             Settings = "تنظیمات"; Language = "زبان"; Exit = "کشور خروجی"; ExitHint = "سایت‌ها شما را در این کشور می‌بینند."; Automatic = "خودکار";
             StartWithWindows = "روشن شدن با ویندوز"; StartWithWindowsHint = "وقتی وارد ویندوز می‌شوید، خودش وصل می‌شود.";
             LocalSkip = "سایت‌های ایرانی بدون VPN"; LocalSkipHint = "بانک‌ها و فروشگاه‌های ایرانی معمولاً با آدرس خارجی باز نمی‌شوند.";
-            Subscription = "اشتراک"; ChangeLink = "عوض کردن لینک"; Version = "نسخه"; CheckUpdate = "بررسی نسخهٔ جدید";
+            Subscription = "اشتراک"; Foreign = "سرور شخص دیگری است. صاحب آن می‌تواند ببیند چه سایت‌هایی را باز می‌کنید."; ForeignReport = "گزارش را فقط برای اشتراک خود Maple می‌شود فرستاد، نه برای سرور شخص دیگر.";
+            ChangeLink = "عوض کردن لینک"; Version = "نسخه"; CheckUpdate = "بررسی نسخهٔ جدید";
             UpToDate = "آخرین نسخه را دارید"; NoAnswer = "سرور جواب نداد";
             Source = "کد باز"; SourceHint = "نرم‌افزار آزاد با مجوز GPLv3. موتور sing-box در آن است."; Designed = "طراحی و توسعه: Davood";
             Back = "بازگشت"; Minimize = "کوچک کردن"; CloseWindow = "بستن";
@@ -186,9 +188,9 @@ namespace Maple
         {
             switch (code)
             {
-                case "bad": return "این لینک Maple VPN نیست. کل لینک را کپی کنید و دوباره بچسبانید.";
+                case "bad": return "Maple نمی‌تواند از این لینک استفاده کند. کل لینک را کپی کنید و دوباره بچسبانید.";
                 case "code": return "در این عکس بارکدی پیدا نشد. عکسی واضح انتخاب کنید که کل بارکد در آن باشد.";
-                case "badcode": return "این بارکد Maple VPN نیست. بارکدی را که برایتان فرستاده‌اند نشان بدهید.";
+                case "badcode": return "Maple نمی‌تواند از این بارکد استفاده کند. بارکدی را که برایتان فرستاده‌اند نشان بدهید.";
                 case "camera": return "دوربین روشن نشد. شاید برنامهٔ دیگری از آن استفاده می‌کند. می‌توانید برگردید و عکس بارکد را انتخاب کنید.";
                 case "nocamera": return "این کامپیوتر دوربین ندارد. برگردید و عکس بارکد را انتخاب کنید.";
                 case "cameraoff": return "ویندوز اجازهٔ دوربین را به برنامه‌ها نداده است. در تنظیمات ویندوز، بخش حریم خصوصی و دوربین، اجازه بدهید یا برگردید و عکس بارکد را انتخاب کنید.";

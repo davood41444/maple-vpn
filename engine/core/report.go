@@ -37,6 +37,9 @@ func logTail(dir string, n int) []string {
 
 // Report sends the state of the paths and the last technical errors to the panel. The user starts it by hand.
 func Report(dir, base, device, note string) error {
+	if isForeign(base) {
+		return errors.New("nobody to tell") // and the link is nobody's business
+	}
 	p, _ := LoadProfile(dir)
 	var hints map[string][]string
 	if p != nil {

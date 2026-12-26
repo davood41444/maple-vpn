@@ -13,9 +13,13 @@ var (
 )
 
 // ParseLink accepts whatever a user may paste or scan: the plain link, a sing-box, Hiddify or Maple import link, or a
-// whole chat message around it. It returns the address of the subscription without the file name at the end.
+// whole chat message around it. It returns the address of the subscription without the file name at the end. Links to
+// servers of other people (foreign.go) come back as they are, one per line.
 func ParseLink(text string) (string, error) {
 	text = strings.TrimSpace(text)
+	if links := foreignLinks(text); len(links) > 0 {
+		return strings.Join(links, "\n"), nil
+	}
 	for range 3 { // import links carry the real one inside
 		u, err := url.Parse(text)
 		if err != nil || u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "" {

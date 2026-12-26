@@ -234,7 +234,7 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
                     onDismissRequest = onTaken,
                     containerColor = paper.ground,
                     title = { Say(w.replaceTitle, Type.figure, paper.text) },
-                    text = { Say(w.replaceText(incoming.removePrefix("https://").substringBefore('/')), Type.body, paper.soft) },
+                    text = { Say(w.replaceText(if (incoming.startsWith("https://")) incoming.substring(8).substringBefore('/') else incoming.substringBefore(':')), Type.body, paper.soft) },
                     confirmButton = {
                         Link(w.replace, paper.text) {
                             offered = incoming

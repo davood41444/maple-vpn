@@ -121,6 +121,7 @@ fun ReportPage(onBack: () -> Unit) {
     val mood = paper()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val foreign = Subscription.account.value?.foreign == true
     var note by rememberSaveable { mutableStateOf("") }
     var state by remember { mutableStateOf("") }
     Page(w.reportTitle, mood, onBack) {
@@ -131,7 +132,7 @@ fun ReportPage(onBack: () -> Unit) {
             "sent" -> w.sent
             else -> w.send
         }
-        Button(text, Teal, Color.White, Modifier.fillMaxWidth(), if (state == "sent") Lines.check else null, enabled = state != "sending" && state != "sent") {
+        Button(text, Teal, Color.White, Modifier.fillMaxWidth(), if (state == "sent") Lines.check else null, enabled = !foreign && state != "sending" && state != "sent") {
             state = "sending"
             scope.launch {
                 state = withContext(Dispatchers.IO) {
@@ -143,6 +144,7 @@ fun ReportPage(onBack: () -> Unit) {
                 }
             }
         }
+        if (foreign) Say(w.foreignReport, Type.body, mood.soft, Modifier.padding(top = 14.dp))
         if (state == "failed") Say(w.notSent, Type.body, mood.alert, Modifier.padding(top = 14.dp))
     }
 }
@@ -189,7 +191,8 @@ fun SettingsPage(
         }
         if (account != null) {
             val quota = account.quota.takeIf { it > 0 }?.let(w::size)
-            Setting(w.subscription, "\u2068${account.name}\u2069 · ${w.usage(w.size(account.used), quota)}\n${w.until(account.expire.takeIf { it > 0 }?.let(w::date))}", mood)
+            if (account.foreign) Setting(w.subscription, (if (account.name.isEmpty()) "" else "\u2068${account.name}\u2069\n") + w.foreign, mood)
+            else Setting(w.subscription, "\u2068${account.name}\u2069 · ${w.usage(w.size(account.used), quota)}\n${w.until(account.expire.takeIf { it > 0 }?.let(w::date))}", mood)
         }
         Setting(w.changeLink, null, mood, onLink) { Icon(Lines.open, null, Modifier.size(22.dp), mood.soft) }
         Setting(

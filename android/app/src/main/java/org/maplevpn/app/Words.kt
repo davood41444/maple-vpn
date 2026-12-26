@@ -102,6 +102,8 @@ abstract class Words {
     abstract val subscription: String
     abstract fun usage(used: String, quota: String?): String
     abstract fun until(date: String?): String
+    abstract val foreign: String
+    abstract val foreignReport: String
     abstract val changeLink: String
     abstract val version: String
     abstract val checkUpdate: String
@@ -186,9 +188,9 @@ object English : Words() {
 
     override fun problem(code: String) = when (code) {
         "permission" -> "The phone needs your permission to use the VPN. Tap Connect and allow it."
-        "bad" -> "This is not a Maple VPN link. Copy the whole link and paste it again."
+        "bad" -> "Maple cannot use this link. Copy the whole link and paste it again."
         "code" -> "There is no QR code in this picture. Choose a sharp picture that shows the whole code."
-        "badcode" -> "This is not a Maple VPN code. Use the one you were sent."
+        "badcode" -> "Maple cannot use this code. Show the one you were sent."
         "camera" -> "The camera did not start. Another app may be using it. You can go back and open a picture of the code."
         "link" -> "The server does not know this link. Ask for a new one."
         "disabled" -> "This subscription is off or has ended. Tell the person who gave you the link."
@@ -199,7 +201,7 @@ object English : Words() {
     }
 
     override val welcome = "Your link or QR code"
-    override val welcomeHint = "Copy the link you were sent and paste it here, or scan its QR code. It is only yours."
+    override val welcomeHint = "Copy the link you were sent and paste it here, or scan its QR code. It is only yours. Links to other servers (vless, vmess, trojan, ss, hysteria2, tuic) work too."
     override val linkLabel = "Your link"
     override val paste = "Paste"
     override val next = "Continue"
@@ -269,6 +271,8 @@ object English : Words() {
     override val subscription = "Subscription"
     override fun usage(used: String, quota: String?) = if (quota == null) "$used used" else "$used of $quota used"
     override fun until(date: String?) = if (date == null) "No end date" else "Until $date"
+    override val foreign = "Server of somebody else. Its owner can see which websites you open."
+    override val foreignReport = "A report can only be sent for your own subscription, not for a server of somebody else."
     override val changeLink = "Change link"
     override val version = "Version"
     override val checkUpdate = "Check for updates"
@@ -309,9 +313,9 @@ object Persian : Words() {
 
     override fun problem(code: String) = when (code) {
         "permission" -> "گوشی برای VPN از شما اجازه می‌خواهد. روی «اتصال» بزنید و اجازه بدهید."
-        "bad" -> "این لینک Maple VPN نیست. کل لینک را کپی کنید و دوباره بچسبانید."
+        "bad" -> "Maple نمی‌تواند از این لینک استفاده کند. کل لینک را کپی کنید و دوباره بچسبانید."
         "code" -> "در این عکس بارکدی پیدا نشد. عکسی واضح انتخاب کنید که کل بارکد در آن باشد."
-        "badcode" -> "این بارکد Maple VPN نیست. بارکدی را که برایتان فرستاده‌اند نشان بدهید."
+        "badcode" -> "Maple نمی‌تواند از این بارکد استفاده کند. بارکدی را که برایتان فرستاده‌اند نشان بدهید."
         "camera" -> "دوربین روشن نشد. شاید برنامهٔ دیگری از آن استفاده می‌کند. می‌توانید برگردید و عکس بارکد را انتخاب کنید."
         "link" -> "سرور این لینک را نمی‌شناسد. یک لینک تازه بگیرید."
         "disabled" -> "این اشتراک خاموش یا تمام شده است. به کسی که لینک را داده خبر بدهید."
@@ -322,7 +326,7 @@ object Persian : Words() {
     }
 
     override val welcome = "لینک یا بارکد شما"
-    override val welcomeHint = "لینکی را که برایتان فرستاده‌اند کپی کنید و اینجا بچسبانید، یا بارکد آن را اسکن کنید. این لینک فقط مال شماست."
+    override val welcomeHint = "لینکی را که برایتان فرستاده‌اند کپی کنید و اینجا بچسبانید، یا بارکد آن را اسکن کنید. این لینک فقط مال شماست. لینک سرورهای دیگر (vless، vmess، trojan، ss، hysteria2 و tuic) هم کار می‌کند."
     override val linkLabel = "لینک شما"
     override val paste = "چسباندن"
     override val next = "ادامه"
@@ -392,6 +396,8 @@ object Persian : Words() {
     override val subscription = "اشتراک"
     override fun usage(used: String, quota: String?) = if (quota == null) "$used مصرف شده" else "$used از $quota مصرف شده"
     override fun until(date: String?) = if (date == null) "بدون تاریخ پایان" else "تا $date"
+    override val foreign = "سرور شخص دیگری است. صاحب آن می‌تواند ببیند چه سایت‌هایی را باز می‌کنید."
+    override val foreignReport = "گزارش را فقط برای اشتراک خود Maple می‌شود فرستاد، نه برای سرور شخص دیگر."
     override val changeLink = "عوض کردن لینک"
     override val version = "نسخه"
     override val checkUpdate = "بررسی نسخهٔ جدید"

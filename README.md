@@ -27,6 +27,9 @@ Windows does not know the publisher, because the installer has no paid certifica
 engine is a service, "Maple VPN": only it has the rights that a VPN needs, the window has none. Uninstalling the app in
 the settings of Windows removes both, and everything that they have stored.
 
+Links and QR codes of other servers work too: vless, vmess, trojan, ss, hysteria2 and tuic. The owner of such a server can
+see which websites you open.
+
 ## How the path is chosen
 
 * Paths that fail together (same protocol or same server) are one class. The best path of each class gets a short

@@ -7,6 +7,8 @@ import vpn.maple.mobile.Mobile
 data class Account(
     val name: String, val used: Long, val quota: Long, val expire: Long,
     val sites: Map<String, Map<String, String>>, val notice: Map<String, String>, val prefer: String, val fetched: Long,
+    /** The servers of somebody else: there is no panel behind them. */
+    val foreign: Boolean,
 )
 
 /** The profile behind the user's link. All functions except [load] use the network: call them off the main thread. */
@@ -36,7 +38,7 @@ object Subscription {
         return Account(
             o.optString("name"), o.optLong("used"), o.optLong("quota"), o.optLong("expire"),
             sites?.keys()?.asSequence()?.associateWith { texts(sites.optJSONObject(it)) } ?: emptyMap(),
-            texts(o.optJSONObject("notice")), o.optString("prefer"), o.optLong("fetched"),
+            texts(o.optJSONObject("notice")), o.optString("prefer"), o.optLong("fetched"), o.optBoolean("foreign"),
         )
     }
 }

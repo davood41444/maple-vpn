@@ -183,3 +183,22 @@ func TestOnlyOurProtocols(t *testing.T) {
 	}
 	Stop()
 }
+
+// The second way through the CDN consists of two parts, and nothing of it may get lost between the panel and the engine.
+func TestSecondCDNPath(t *testing.T) {
+	dir := t.TempDir()
+	p := Profile{Config: json.RawMessage(`{"outbounds":[
+		{"type":"vless","tag":"cdn-web","server":"127.0.0.1","server_port":9,"uuid":"11111111-2222-4333-8444-555555555555","detour":"cdn-web-line"},
+		{"type":"xhttp","tag":"cdn-web-line","server":"127.0.0.1","server_port":9,"uri":"/files/abcdefgh","tls":{"enabled":true,"server_name":"a.b","utls":{"enabled":true,"fingerprint":"chrome"}}},
+		{"type":"smart","tag":"auto","paths":[{"tag":"cdn-web"}]}],"route":{"final":"auto"}}`)}
+	b, _ := json.Marshal(p)
+	os.WriteFile(filepath.Join(dir, profileName), b, 0o600)
+	text, err := BuildConfig(dir, Choices{})
+	if err != nil || !strings.Contains(text, "/files/abcdefgh") {
+		t.Fatal(err, text)
+	}
+	if err = Start(dir, text, nil); err != nil {
+		t.Fatal(err)
+	}
+	Stop()
+}
