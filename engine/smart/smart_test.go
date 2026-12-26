@@ -148,6 +148,7 @@ func setup(t *testing.T, lanes ...*lane) *Smart {
 			o.Penalty = 2
 		}
 		s.paths = append(s.paths, &path{PathOptions: o, out: l})
+		s.options.Paths = append(s.options.Paths, o)
 	}
 	go s.loop(ctx)
 	go s.race(ctx, "start")

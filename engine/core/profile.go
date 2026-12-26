@@ -30,6 +30,7 @@ type Profile struct {
 	Foreign bool                         `json:"foreign,omitempty"` // the servers of somebody else, see foreign.go
 	Config  json.RawMessage              `json:"config,omitempty"`
 	Fetched int64                        `json:"fetched"`
+	Host    string                       `json:"host,omitempty"` // of somebody else's server, for those without a name
 }
 
 const profileName = "profile.json"
@@ -55,7 +56,7 @@ func Fetch(dir, base string, direct bool) (p *Profile, changed bool, err error) 
 	if isForeign(base) {
 		return storeForeign(dir, base)
 	}
-	old, _ := LoadProfile(dir)
+	old := lastOf(dir, base)
 	addresses := []string{base}
 	var hints map[string][]string
 	if old != nil {
@@ -64,6 +65,11 @@ func Fetch(dir, base string, direct bool) (p *Profile, changed bool, err error) 
 			for _, m := range old.Mirrors {
 				addresses = append(addresses, strings.TrimRight(m, "/")+u.Path)
 			}
+		}
+	}
+	if hints == nil {
+		if p, _ := LoadProfile(dir); p != nil { // the panel may be the same
+			hints = p.Hosts
 		}
 	}
 	c := newClient(hints, direct)
@@ -103,11 +109,7 @@ func Fetch(dir, base string, direct bool) (p *Profile, changed bool, err error) 
 	p.Fetched = time.Now().Unix()
 	changed = old == nil || string(old.Config) != string(compact(p.Config))
 	p.Config = compact(p.Config)
-	b, err := json.Marshal(p)
-	if err == nil {
-		err = writeFile(filepath.Join(dir, profileName), b)
-	}
-	return p, changed, err
+	return p, changed && isCurrent(dir, base), store(dir, base, p)
 }
 
 func compact(raw json.RawMessage) json.RawMessage {

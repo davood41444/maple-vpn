@@ -59,6 +59,7 @@ type monitor struct {
 	hardAt, softAt                  time.Time
 	hardMark, fullMark              int64
 	doubtNext                       time.Time
+	pinNext                         time.Time // when to look whether the chosen path is back
 	doubtPause                      time.Duration
 }
 
@@ -215,6 +216,12 @@ func (s *Smart) watch(ctx context.Context) {
 	quiet := now - p.lastRx.Load()
 	if clock.Sub(m.lossAt) > 15*time.Second {
 		m.losses = 0
+	}
+	if clock.After(m.pinNext) && s.pinned() && !p.is(s.prefer) {
+		m.pinNext = clock.Add(time.Minute)
+		m.checking = true
+		go s.checked(ctx, func() { s.toPinned(ctx, false) })
+		return
 	}
 	switch {
 	case (m.losses >= 2 || waiting+silent >= 2 && quiet >= 2500 || waiting+large >= 1 && quiet >= 4000) && m.hardReady(clock):
@@ -583,6 +590,15 @@ func (s *Smart) race(parent context.Context, why string) {
 		}
 		s.mu.Unlock()
 	}()
+	if why == "prefer" { // the user is waiting for the path that was just chosen
+		s.toPinned(ctx, true)
+		s.mu.Lock()
+		there := s.pinned() && s.active != nil && s.active.is(s.prefer)
+		s.mu.Unlock()
+		if there {
+			return
+		}
+	}
 	if why == "manual" || why == "prefer" {
 		s.everyone(ctx, 2500*time.Millisecond)
 	}
@@ -606,6 +622,9 @@ func (s *Smart) race(parent context.Context, why string) {
 			return
 		case <-time.After(900 * time.Millisecond): // let the others answer too
 		}
+	}
+	if why != "prefer" {
+		s.toPinned(ctx, why == "manual")
 	}
 	s.rank(ctx, true)
 }

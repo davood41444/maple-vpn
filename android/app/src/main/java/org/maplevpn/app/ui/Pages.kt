@@ -3,6 +3,7 @@ package org.maplevpn.app.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +16,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -48,6 +54,8 @@ import org.maplevpn.app.Apps
 import org.maplevpn.app.BuildConfig
 import org.maplevpn.app.PathInfo
 import org.maplevpn.app.Phase
+import org.maplevpn.app.Server
+import org.maplevpn.app.Servers
 import org.maplevpn.app.Status
 import org.maplevpn.app.Store
 import org.maplevpn.app.Subscription
@@ -64,41 +72,81 @@ private fun describe(tag: String, paths: List<PathInfo>, w: Words): String {
     return Subscription.siteName(site) + if (same.size > 1) " " + w.number(number) else ""
 }
 
+/** A line of a list from which one is chosen. */
 @Composable
-fun PathsPage(status: Status, onBack: () -> Unit) {
+private fun Pick(chosen: Boolean, mood: Mood, onChoose: () -> Unit, end: @Composable () -> Unit = {}, text: @Composable () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).selectable(chosen, role = Role.RadioButton, onClick = onChoose).heightIn(min = 60.dp).padding(vertical = 6.dp),
+    Arrangement.spacedBy(14.dp),
+    Alignment.CenterVertically,
+) {
+    Box(Modifier.size(22.dp).border(2.dp, if (chosen) mood.used else mood.soft, CircleShape), Alignment.Center) {
+        if (chosen) Box(Modifier.size(12.dp).clip(CircleShape).background(mood.used))
+    }
+    Column(Modifier.weight(1f)) { text() }
+    end()
+}
+
+@Composable
+fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
     val w = LocalWords.current
     val mood = paper()
+    var pin by remember { mutableStateOf(Store.pin.removePrefix("path:")) }
+    val servers by Servers.list.collectAsState()
     LaunchedEffect(Unit) {
         while (true) {
             withContext(Dispatchers.Default) { Vpn.refresh(changes = true) }
             delay(1500)
         }
     }
+    val families = status.paths.groupBy { it.family }
+    val chosen = if (families.isEmpty() || pin in families) pin else ""
+    fun choose(family: String) {
+        pin = family
+        Vpn.choosePath(family)
+    }
+    // the chosen path is not the one in use: it is being tried, or it does not answer
+    var away by remember { mutableStateOf(false) }
+    val using = families[chosen]?.any { it.active } ?: true
+    LaunchedEffect(chosen, using) {
+        away = false
+        if (!using) {
+            delay(7000)
+            away = true
+        }
+    }
     Page(w.paths, mood, onBack) {
-        Say(w.pathsHint, Type.body, mood.soft, Modifier.padding(bottom = 12.dp))
-        if (status.paths.isEmpty()) Say(w.offHint, Type.strong, mood.text)
-        for ((family, members) in status.paths.groupBy { it.family }) {
-            val best = members.firstOrNull { it.active } ?: members.firstOrNull { it.alive } ?: members.first()
-            Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        val current = servers.firstOrNull { it.link == Store.link }
+        if (current != null) Setting(w.server, serverName(current, servers, w), mood, onServers) { Icon(Lines.open, null, Modifier.size(22.dp), mood.soft) }
+        Say(w.pathsHint, Type.body, mood.soft, Modifier.padding(top = 6.dp, bottom = 10.dp))
+        if (families.isEmpty()) Say(w.pathsOff, Type.strong, mood.text)
+        else Column(Modifier.selectableGroup()) {
+            Pick(chosen.isEmpty(), mood, { choose("") }) {
+                Say(w.automatic, Type.strong, mood.text)
+                Say(w.automaticPath, Type.small, mood.soft)
+            }
+            for ((family, members) in families) {
+                val best = members.firstOrNull { it.active } ?: members.firstOrNull { it.alive } ?: members.first()
                 val used = members.any { it.active }
-                Box(Modifier.size(10.dp).clip(CircleShape).background(if (used) mood.used else if (best.alive) mood.soft else mood.alert))
-                Column(Modifier.weight(1f)) {
+                Pick(chosen == family, mood, { choose(family) }, {
+                    Column(horizontalAlignment = Alignment.End) {
+                        val state = when {
+                            used -> w.inUse
+                            chosen == family && !away -> w.trying
+                            !best.alive -> if (status.phase == Phase.On) w.blocked else w.untested
+                            best.resting -> w.slow
+                            else -> w.ping(best.ping)
+                        }
+                        Say(state, Type.strong, if (used) mood.used else if (best.alive || status.phase != Phase.On) mood.soft else mood.alert)
+                        if (used && best.speed >= 100) Say(w.fastest(w.speed(best.speed * 1000L)), Type.small, mood.soft)
+                    }
+                }) {
                     Say(describe(family, status.paths, w), Type.strong, mood.text)
                     Say(family, Type.small.copy(textDirection = TextDirection.Ltr), mood.soft)
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    val state = when {
-                        used -> w.inUse
-                        !best.alive -> if (status.phase == Phase.On) w.blocked else w.untested
-                        best.resting -> w.slow
-                        else -> w.ping(best.ping)
-                    }
-                    Say(state, Type.strong, if (used) mood.text else mood.soft)
-                    if (used && best.speed >= 100) Say(w.fastest(w.speed(best.speed * 1000L)), Type.small, mood.soft)
-                }
             }
+            if (away && status.phase == Phase.On) Say(w.chosenAway, Type.body, mood.alert, Modifier.padding(top = 8.dp))
         }
-        if (status.paths.isNotEmpty()) {
+        if (families.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             Button(w.testAgain, mood.plate, mood.text, Modifier.fillMaxWidth()) { Mobile.recheck() }
         }
@@ -112,6 +160,69 @@ fun PathsPage(status: Status, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** The name from its owner; those without one, or with the same one, get a number. */
+private fun serverName(server: Server, all: List<Server>, w: Words): String {
+    fun plain(s: Server) = if (s.foreign) s.name.ifEmpty { w.foreignServer } else "Maple" + if (s.name.isEmpty()) "" else " · ${s.name}"
+    val same = all.filter { plain(it) == plain(server) }
+    return "\u2068${plain(server)}\u2069" + if (same.size > 1) " " + w.number(same.indexOf(server) + 1) else ""
+}
+
+@Composable
+fun ServersPage(onBack: () -> Unit, onAdd: () -> Unit) {
+    val w = LocalWords.current
+    val mood = paper()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val servers by Servers.list.collectAsState()
+    var used by remember { mutableStateOf(Store.link) }
+    var problem by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf("") }
+    var leaving by remember { mutableStateOf<Server?>(null) }
+
+    fun use(server: Server) {
+        if (busy.isNotEmpty() || server.link == Store.link) return
+        busy = server.link
+        problem = ""
+        scope.launch {
+            val failed = withContext(Dispatchers.IO) { runCatching { Servers.use(server.link, cached = true) }.exceptionOrNull()?.message }
+            busy = ""
+            used = Store.link
+            if (failed != null) problem = failed else {
+                Vpn.restart(context)
+                withContext(Dispatchers.IO) { runCatching { Subscription.fetch() } }
+            }
+        }
+    }
+    Page(w.servers, mood, onBack) {
+        Say(w.serversHint, Type.body, mood.soft, Modifier.padding(bottom = 10.dp))
+        Column(Modifier.selectableGroup()) {
+            for (server in servers) {
+                Pick(server.link == busy.ifEmpty { used }, mood, { use(server) }, {
+                    if (server.link == busy) CircularProgressIndicator(Modifier.size(20.dp), mood.soft, 2.dp)
+                    else if (Servers.removable(server)) IconButton(Lines.remove, w.remove, mood.soft) { leaving = server }
+                }) {
+                    Say(serverName(server, servers, w), Type.strong, mood.text, lines = 2)
+                    Say(if (server.foreign) w.foreignServer else w.ownServer, Type.small, mood.soft)
+                }
+            }
+        }
+        if (problem.isNotEmpty()) Say(w.problem(problem), Type.body, mood.alert, Modifier.padding(top = 10.dp))
+        if (servers.any { it.foreign }) Say(w.foreignWarning, Type.small, mood.soft, Modifier.padding(top = 12.dp))
+        Spacer(Modifier.height(16.dp))
+        Button(w.addServer, mood.plate, mood.text, Modifier.fillMaxWidth(), Lines.add, onClick = onAdd)
+    }
+    leaving?.let { server ->
+        AlertDialog(
+            onDismissRequest = { leaving = null },
+            containerColor = mood.ground,
+            title = { Say(w.removeTitle(serverName(server, servers, w)), Type.figure, mood.text) },
+            text = { Say(w.removeText, Type.body, mood.soft) },
+            confirmButton = { Link(w.remove, mood.alert) { Servers.remove(server); leaving = null } },
+            dismissButton = { Link(w.cancel, mood.soft) { leaving = null } },
+        )
     }
 }
 
@@ -151,14 +262,15 @@ fun ReportPage(onBack: () -> Unit) {
 
 @Composable
 fun SettingsPage(
-    account: Account?, onBack: () -> Unit, onLanguage: (String) -> Unit, onApps: () -> Unit, onLink: () -> Unit,
+    account: Account?, onBack: () -> Unit, onLanguage: (String) -> Unit, onApps: () -> Unit, onServers: () -> Unit,
     batteryAllowed: Boolean, onBattery: () -> Unit, onUpdate: () -> Unit,
 ) {
     val w = LocalWords.current
     val mood = paper()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var prefer by remember { mutableStateOf(Store.prefer) }
+    var prefer by remember { mutableStateOf(if (Store.pin.isEmpty()) Store.prefer else Store.pin) } // with a path chosen by hand no country is marked
+    val servers by Servers.list.collectAsState()
     var boot by remember { mutableStateOf(Store.startWithPhone) }
     var local by remember { mutableStateOf(Store.localSkip) }
     var checking by remember { mutableStateOf("") }
@@ -168,11 +280,11 @@ fun SettingsPage(
         Choice(listOf("fa" to "فارسی", "en" to "English"), Store.language, mood, onLanguage)
         if (account != null && account.sites.size > 1) {
             Say(w.exit, Type.strong, mood.text, Modifier.padding(top = 22.dp))
-            Say(w.exitHint, Type.small, mood.soft, Modifier.padding(bottom = 8.dp))
+            Say(if (prefer.startsWith("path:")) w.exitPinned else w.exitHint, Type.small, mood.soft, Modifier.padding(bottom = 8.dp))
             Choice(listOf("" to w.automatic) + account.sites.keys.sortedDescending().map { it to Subscription.siteName(it) }, prefer, mood) {
                 prefer = it
                 Store.prefer = it
-                Mobile.prefer(it.ifEmpty { account.prefer })
+                Vpn.choosePath("")
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -194,7 +306,7 @@ fun SettingsPage(
             if (account.foreign) Setting(w.subscription, (if (account.name.isEmpty()) "" else "\u2068${account.name}\u2069\n") + w.foreign, mood)
             else Setting(w.subscription, "\u2068${account.name}\u2069 · ${w.usage(w.size(account.used), quota)}\n${w.until(account.expire.takeIf { it > 0 }?.let(w::date))}", mood)
         }
-        Setting(w.changeLink, null, mood, onLink) { Icon(Lines.open, null, Modifier.size(22.dp), mood.soft) }
+        Setting(w.servers, w.serversCount(w.number(servers.size)), mood, onServers) { Icon(Lines.open, null, Modifier.size(22.dp), mood.soft) }
         Setting(
             "${w.version} ${w.release(BuildConfig.VERSION_NAME)}",
             when (checking) {

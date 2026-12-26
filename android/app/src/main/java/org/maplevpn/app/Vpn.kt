@@ -43,6 +43,15 @@ object Vpn {
     /** Why the VPN could not start, or no path lets it in: permission, network, link, disabled, server or engine. */
     val problem = MutableStateFlow("")
 
+    /** What the user prefers: one path, a country, or "" for automatic. */
+    val choice get() = Store.pin.ifEmpty { Store.prefer }
+
+    /** Chooses one path by hand, "" = automatic. It counts at once, without a new connection to the phone. */
+    fun choosePath(family: String) {
+        Store.pin = if (family.isEmpty()) "" else "path:$family"
+        Mobile.prefer(choice.ifEmpty { Subscription.account.value?.prefer.orEmpty() })
+    }
+
     /** What only the owner of the server can change. */
     val refused = setOf("link", "disabled")
 

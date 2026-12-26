@@ -59,8 +59,8 @@ namespace Maple
         string updateState = ""; // "", a percentage, "installing" or an error code
 
         // the screen
-        enum Page { Home, Link, Scan, Paths, Settings, Report }
-        Page page;
+        enum Page { Home, Link, Scan, Paths, Settings, Report, Servers }
+        Page page, above = Page.Settings; // above: the page from which the servers were opened
         readonly Grid root = new Grid();
         readonly Water water;
         readonly Leaf leaf;
@@ -101,7 +101,7 @@ namespace Maple
             tray.BalloonTipClicked += (s, e) => Appear();
             clock.Tick += (s, e) => EverySecond();
             clock.Start();
-            KeyDown += (s, e) => { if (e.Key == Key.Escape && page == Page.Scan) Go(Page.Link); else if (e.Key == Key.Escape && page != Page.Home && store.Link != "") Go(Page.Home); };
+            KeyDown += (s, e) => { if (e.Key == Key.Escape && page == Page.Scan) Go(Page.Link); else if (e.Key == Key.Escape && page != Page.Home && store.Link != "") Go(Back); };
             // the camera must not stay on when nobody sees the window
             StateChanged += (s, e) => { if (WindowState == WindowState.Minimized && page == Page.Scan) Go(Page.Link); };
             SystemEvents.PowerModeChanged += Power;
@@ -133,10 +133,10 @@ namespace Maple
         void Start()
         {
             if (testProxy > 0) UseProxy();
-            engine.Send(new { cmd = "start", dir = Folder, prefer = Prefer, local = store.LocalSkip });
+            engine.Send(new { cmd = "start", dir = Folder, link = store.Link, prefer = Prefer, local = store.LocalSkip });
         }
 
-        string Prefer => store.Prefer != "" ? store.Prefer : account.Text("prefer");
+        string Prefer => store.Pin != "" ? store.Pin : store.Prefer != "" ? store.Prefer : account.Text("prefer");
 
         void Restart()
         {
@@ -188,7 +188,12 @@ namespace Maple
                     refresh();
                     break;
                 case "stored":
-                    if (ok) account = o.Object("profile");
+                    if (ok)
+                    {
+                        account = o.Object("profile");
+                        // the engine of older versions did not know whose profile it has
+                        if (store.Servers.Count == 0 && store.Link != "") { engine.Send(new { cmd = "open", dir = Folder, link = store.Link, cached = true }); Keep(store.Link); }
+                    }
                     if (wanted && phase == Phase.Starting) { if (ok) Start(); else Fetch(store.Link, "start"); }
                     Redraw();
                     break;
@@ -199,7 +204,10 @@ namespace Maple
                     Fetched(ok, o);
                     break;
                 case "link":
-                    if (ok) { newLink = o.Text("link"); Fetch(newLink, "link"); } else LinkAnswer("bad");
+                    if (ok) engine.Send(new { cmd = "open", dir = Folder, link = o.Text("link") }); else LinkAnswer("bad");
+                    break;
+                case "opened":
+                    Opened(ok, o);
                     break;
                 case "scan":
                     scanned(ok ? o.Text("link") : "", o.Text("error") == "bad link" ? "badcode" : "code", o.Text("tag"));
@@ -267,14 +275,15 @@ namespace Maple
         void Fetched(bool ok, Dictionary<string, object> o)
         {
             string error = o.Text("error"), tag = o.Text("tag");
+            if (o.Text("link") != store.Link) return; // the user has changed to another server meanwhile
             if (ok)
             {
                 account = o.Object("profile");
+                Keep(store.Link);
                 if (Refused) problem = "";
-                if (store.Prefer == "") engine.Tell(new { cmd = "prefer", prefer = Prefer });
+                if (store.Pin == "" && store.Prefer == "") engine.Tell(new { cmd = "prefer", prefer = Prefer });
             }
-            if (tag == "link") LinkAnswer(ok ? "" : error);
-            else if (tag == "start")
+            if (tag == "start")
             {
                 if (wanted && phase == Phase.Starting) { if (ok) Start(); else Fail(error); }
             }
@@ -283,10 +292,44 @@ namespace Maple
             Redraw();
         }
 
+        /// <summary>Another server is the one in use now, or it could not be reached.</summary>
+        void Opened(bool ok, Dictionary<string, object> o)
+        {
+            string link = o.Text("link");
+            bool other = link != store.Link;
+            opening = "";
+            if (ok)
+            {
+                account = o.Object("profile");
+                if (other) store.Pin = ""; // the paths of the other one
+                store.Link = link;
+                Keep(link);
+                store.Save();
+                if (other || linkBusy) { problem = ""; Restart(); }
+                if (other && !linkBusy) Fetch(link, "care"); // what is stored of it may be old
+            }
+            else if (!linkBusy) serverProblem = o.Text("error");
+            if (linkBusy) LinkAnswer(ok ? "" : o.Text("error"));
+            if (page == Page.Servers) Go(page);
+            Redraw();
+        }
+
+        /// <summary>Adds the server in use to the list, or brings its name up to date.</summary>
+        void Keep(string link)
+        {
+            string name = account.Text("name") != "" ? account.Text("name") : account.Text("host");
+            var s = store.Servers.Find(x => x.Link == link);
+            if (s != null && s.Name == name) return;
+            if (s == null) store.Servers.Add(s = new Server { Link = link });
+            (s.Name, s.Foreign) = (name, account.Flag("foreign"));
+            store.Save();
+        }
+
         /// <summary>There is no engine: whatever is waiting for an answer gets this one.</summary>
         void Unreachable(string error)
         {
             if (linkBusy) LinkAnswer(error);
+            if (opening != "") { (opening, serverProblem) = ("", error); if (page == Page.Servers) Go(page); }
             scanned("", error, "camera");
             if (reportState == "sending") reportState = "failed";
             if (checking) (checking, checkState) = (false, "failed");
@@ -434,6 +477,38 @@ namespace Maple
             tray.ContextMenuStrip = menu;
         }
 
+        Button version;
+        TextBlock versionText;
+        string versionAnswer = "";
+        DateTime versionAsked, versionAnswered;
+
+        void VersionClick()
+        {
+            if (offer != null && (updateState == "" || updateState == "download" || updateState == "install")) { Go(Page.Home); Update(); return; }
+            if (checking || updateState != "") return;
+            (checking, versionAsked) = (true, DateTime.UtcNow);
+            engine.Send(new { cmd = "check", dir = Folder });
+            Redraw();
+        }
+
+        void ShowVersion()
+        {
+            bool ready = offer != null && (updateState == "" || updateState == "download" || updateState == "install");
+            if (!checking && versionAsked != default(DateTime)) // the answer stays for a few seconds
+            {
+                (versionAsked, versionAnswered) = (default(DateTime), DateTime.UtcNow);
+                versionAnswer = checkState == "newest" ? w.UpToDate : w.NoAnswer;
+            }
+            if ((DateTime.UtcNow - versionAnswered).TotalSeconds > 4) versionAnswer = "";
+            string text = ready ? w.UpdateNow : checking && versionAsked != default(DateTime) ? "…" : versionAnswer != "" ? versionAnswer : w.Release(Program.Version);
+            if (versionText.Text == text) return;
+            versionText.Text = text;
+            version.Style = (Style)FindResource(ready ? "InkButton" : "LinkButton");
+            (version.MinHeight, version.Height, version.Padding) = (28, 28, new Thickness(12, 0, 12, 0));
+            version.ToolTip = ready ? w.UpdateReady(w.Release(offer.Text("version"))) : w.CheckUpdate;
+            AutomationProperties.SetName(version, ready ? w.UpdateNow : w.Version + " " + w.Release(Program.Version));
+        }
+
         string StateText => phase == Phase.Off ? w.Off : phase == Phase.On ? w.On : offline ? w.Offline : phase == Phase.Starting ? w.Starting : w.Searching;
 
         // ------------------------------------------------------------------------------------------ the screen
@@ -461,6 +536,15 @@ namespace Maple
                 bar.Children.Add(b);
             }
             bar.Children.Add(new TextBlock { Text = "Maple VPN", FontSize = 15, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24, 0, 0, 0) });
+            // the number of this version: a click looks for a new one, and when there is one this is the button that installs it
+            version = Ui.Button(this, null, VersionClick, "LinkButton");
+            versionText = Ui.Say("", 12.5, "", "");
+            version.Content = versionText;
+            version.HorizontalAlignment = HorizontalAlignment.Left;
+            version.VerticalAlignment = VerticalAlignment.Center;
+            version.Margin = new Thickness(8, 0, 0, 0);
+            WindowChrome.SetIsHitTestVisibleInChrome(version, true);
+            bar.Children.Add(version);
             root.Children.Add(bar);
 
             var body = new Grid { FlowDirection = w.Rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight };
@@ -522,6 +606,7 @@ namespace Maple
                 case Page.Link: content = LinkPage(); break;
                 case Page.Scan: content = ScanPage(); break;
                 case Page.Paths: content = PathsPage(); break;
+                case Page.Servers: content = ServersPage(); break;
                 case Page.Settings: content = SettingsPage(); break;
                 case Page.Report: content = ReportPage(); break;
                 default: content = HomePage(); break;
@@ -551,6 +636,7 @@ namespace Maple
             figures[0].Text = w.Speed((long)downRate);
             figures[1].Text = w.Speed((long)upRate);
             figures[2].Text = w.Time(Now - started);
+            ShowVersion();
             refresh();
         }
 
@@ -611,7 +697,7 @@ namespace Maple
                 AutomationProperties.SetName(connect, label.Text);
                 connect.Style = (Style)FindResource(phase == Phase.Off ? "InkButton" : "PlateButton"); // it only calls for a click when there is something to do
                 hint.Text = phase == Phase.Off ? problem == "" ? w.OffHint : w.Problem(problem)
-                    : phase == Phase.On ? w.Through(SiteName(site)) + (ping > 0 ? " · " + w.Ping(ping) : "")
+                    : phase == Phase.On ? w.Through(SiteName(site)) + (ping > 0 ? " · " + w.Ping(ping) : "") + (paths.Any(p => p.Active && store.Pin == "path:" + p.Family) ? " · " + w.ByHand : "")
                     : offline ? w.OfflineHint : Refused ? w.Problem(problem) : stuck ? w.StuckHint : phase == Phase.Starting ? w.StartingHint : w.SearchingHint;
                 var (text, action, click) = Strip();
                 strip.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
@@ -650,13 +736,15 @@ namespace Maple
             return (null, null, null);
         }
 
+        Page Back => page == Page.Scan ? Page.Link : page == Page.Link ? Page.Servers : page == Page.Servers ? above : Page.Home;
+
         /// <summary>A page with a title and a way back, which scrolls when it is long.</summary>
         FrameworkElement Frame(string title, bool back, params UIElement[] content)
         {
             var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, 0, 44, 8), MinHeight = 46 };
             if (back)
             {
-                var b = Ui.Button(this, null, () => Go(page == Page.Scan ? Page.Link : page == Page.Link ? Page.Settings : Page.Home), "LinkButton", "back");
+                var b = Ui.Button(this, null, () => Go(Back), "LinkButton", "back");
                 b.VerticalAlignment = VerticalAlignment.Center;
                 AutomationProperties.SetName(b, w.Back);
                 top.Children.Add(b);
@@ -674,38 +762,76 @@ namespace Maple
             return page_;
         }
 
+        DateTime pinned; // when the user has last chosen a path
+
+        void ChoosePath(string family)
+        {
+            store.Pin = family == "" ? "" : "path:" + family;
+            store.Save();
+            pinned = DateTime.UtcNow;
+            engine.Tell(new { cmd = "prefer", prefer = Prefer });
+            Redraw();
+        }
+
         FrameworkElement PathsPage()
         {
             var rows = new StackPanel();
             var again = Ui.Button(this, w.TestAgain, () => engine.Tell(new { cmd = "recheck" })).At(0, 12, 0, 0);
+            var away = Ui.Say(w.ChosenAway, 14.5, "medium").At(0, 8, 0, 0);
             var history = new StackPanel();
+            var server = store.Servers.Find(x => x.Link == store.Link);
+            var top = new StackPanel();
+            if (server != null) top.Children.Add(Ui.Line(this, w.Server, Ui.Say(ServerName(server), 12.5, "", "Soft"), true, () => { above = Page.Paths; Go(Page.Servers); }));
             engine.Tell(new { cmd = "details" });
+            string drawn = null;
+            RadioButton auto = null;
+            var lines = new Dictionary<string, (RadioButton button, TextBlock state, TextBlock speed)>();
             refresh = () =>
             {
-                rows.Children.Clear();
-                history.Children.Clear();
                 again.Visibility = paths.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-                if (paths.Count == 0) rows.Children.Add(Ui.Say(w.OffHint, 15, "medium"));
-                foreach (var family in Families())
+                var families = Families();
+                // The lines stay while their numbers change: somebody may be about to click one.
+                string names = string.Join(" ", families.Select(f => f[0].Family + PathName(f[0].Tag)));
+                if (names != drawn)
+                {
+                    drawn = names;
+                    rows.Children.Clear();
+                    lines.Clear();
+                    if (families.Count == 0) rows.Children.Add(Ui.Say(w.PathsOff, 15, "medium"));
+                    else rows.Children.Add(auto = Ui.Pick(this, w.Automatic, Ui.Lines(w.Automatic, w.AutomaticPath), null, () => ChoosePath("")));
+                    foreach (var family in families)
+                    {
+                        string key = family[0].Family;
+                        var name = Ui.Lines(PathName(family[0].Tag), null);
+                        var technical = Ui.Say(key, 12.5, "", "Soft");
+                        (technical.FlowDirection, technical.HorizontalAlignment) = (FlowDirection.LeftToRight, HorizontalAlignment.Left);
+                        name.Children.Add(technical);
+                        var end = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                        TextBlock state = Ui.Say("", 15, "medium"), speed = Ui.Say("", 12.5, "", "Soft");
+                        foreach (var t in new[] { state, speed }) { t.TextAlignment = TextAlignment.Right; end.Children.Add(t); }
+                        var line = Ui.Pick(this, PathName(family[0].Tag) + ", " + key, name, end, () => ChoosePath(key));
+                        lines[key] = (line, state, speed);
+                        rows.Children.Add(line);
+                    }
+                }
+                string chosen = store.Pin.StartsWith("path:") && lines.ContainsKey(store.Pin.Substring(5)) ? store.Pin.Substring(5) : "";
+                if (auto != null) Ui.Mark(auto, chosen == "");
+                bool waiting = (DateTime.UtcNow - pinned).TotalSeconds < 7, missing = false;
+                foreach (var family in families)
                 {
                     var best = family.FirstOrDefault(p => p.Active) ?? family.FirstOrDefault(p => p.Alive) ?? family[0];
-                    var row = new Grid { MinHeight = 54 };
-                    foreach (var width in new[] { new GridLength(24), new GridLength(1, GridUnitType.Star), GridLength.Auto }) row.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-                    var dot = new Ellipse { Width = 10, Height = 10, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-                    dot.SetResourceReference(best.Alive ? Shape.FillProperty : Shape.StrokeProperty, best.Active ? "Live" : "Soft");
-                    var name = Ui.Lines(PathName(best.Tag), null);
-                    var technical = Ui.Say(best.Family, 12.5, "", "Soft");
-                    (technical.FlowDirection, technical.HorizontalAlignment) = (FlowDirection.LeftToRight, HorizontalAlignment.Left);
-                    name.Children.Add(technical);
-                    string text = best.Active ? w.InUse : !best.Alive ? phase == Phase.On ? w.Blocked : w.Untested : best.Resting ? w.Slow : w.Ping(best.Ping);
-                    var state = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                    state.Children.Add(Ui.Say(text, 15, "medium", best.Active ? "Text" : "Soft"));
-                    if (best.Active && best.Real >= 100) state.Children.Add(Ui.Say(w.Fastest(w.Speed(best.Real * 1000)), 12.5, "", "Soft"));
-                    foreach (TextBlock t in state.Children) t.TextAlignment = TextAlignment.Right;
-                    int column = 0;
-                    foreach (var e in new UIElement[] { dot, name, state }) { Grid.SetColumn(e, column++); row.Children.Add(e); }
-                    rows.Children.Add(row);
+                    var (line, state, speed) = lines[best.Family];
+                    bool mine = chosen == best.Family;
+                    Ui.Mark(line, mine);
+                    if (mine && !best.Active) missing = !waiting;
+                    state.Text = best.Active ? w.InUse : mine && waiting ? w.Trying : !best.Alive ? phase == Phase.On ? w.Blocked : w.Untested : best.Resting ? w.Slow : w.Ping(best.Ping);
+                    state.SetResourceReference(TextBlock.ForegroundProperty, best.Active ? "Text" : "Soft");
+                    speed.Text = best.Active && best.Real >= 100 ? w.Fastest(w.Speed(best.Real * 1000)) : "";
+                    speed.Visibility = speed.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+                    AutomationProperties.SetHelpText(line, state.Text);
                 }
+                away.Visibility = missing && phase == Phase.On ? Visibility.Visible : Visibility.Collapsed;
+                history.Children.Clear();
                 var known = changes.Where(c => c.Text("k") == "switch" || c.Text("k") == "down").Take(12).ToList();
                 if (known.Count > 0) history.Children.Add(Ui.Say(w.Changes, 17, "bold").At(0, 24, 0, 4));
                 foreach (var c in known)
@@ -716,7 +842,66 @@ namespace Maple
                     history.Children.Add(line);
                 }
             };
-            return Frame(w.Paths, true, Ui.Say(w.PathsHint, 14.5, "", "Soft").At(0, 0, 0, 8), rows, again, history);
+            return Frame(w.Paths, true, top, Ui.Say(w.PathsHint, 14.5, "", "Soft").At(0, 4, 0, 8), rows, away, again, history);
+        }
+
+        // ------------------------------------------------------------------------------------------ servers
+
+        string opening = "", serverProblem = ""; // opening: the server that is being tried
+
+        /// <summary>The name from its owner; those without one, or with the same one, get a number.</summary>
+        string ServerName(Server server)
+        {
+            string Plain(Server s) => s.Foreign ? s.Name == "" ? w.ForeignServer : s.Name : "Maple" + (s.Name == "" ? "" : " · " + s.Name);
+            var same = store.Servers.Where(s => Plain(s) == Plain(server)).ToList();
+            return "\u2068" + Plain(server) + "\u2069" + (same.Count > 1 ? " " + w.Number(same.IndexOf(server) + 1) : "");
+        }
+
+        FrameworkElement ServersPage()
+        {
+            string failed = serverProblem;
+            serverProblem = "";
+            var rows = new StackPanel();
+            foreach (var server in store.Servers)
+            {
+                // the one in use stays, and so does the last subscription of our own: without its link the user could not come back
+                bool removable = server.Link != store.Link && (server.Foreign || store.Servers.Count(s => !s.Foreign) > 1);
+                Button remove = null;
+                if (removable)
+                {
+                    remove = Ui.Button(this, null, () => { }, "LinkButton", "remove");
+                    remove.ToolTip = w.Remove;
+                    AutomationProperties.SetName(remove, w.Remove + " " + ServerName(server));
+                    bool sure = false;
+                    remove.Click += (s, e) => // the second click does it
+                    {
+                        if (!sure) { sure = true; remove.Content = Ui.Say(w.RemoveSure, 14.5, "medium", ""); AutomationProperties.SetName(remove, w.RemoveSure); return; }
+                        store.Servers.Remove(server);
+                        store.Save();
+                        engine.Tell(new { cmd = "forget", dir = Folder, link = server.Link });
+                        Go(Page.Servers);
+                    };
+                    remove.LostKeyboardFocus += (s, e) => { if (sure) { sure = false; remove.Content = Ui.Icon("remove"); } };
+                }
+                var pick = Ui.Pick(this, ServerName(server), Ui.Lines(ServerName(server), server.Foreign ? w.ForeignServer : w.OwnServer), null, () =>
+                {
+                    if (opening != "" || server.Link == store.Link) { Go(Page.Servers); return; }
+                    opening = server.Link;
+                    engine.Send(new { cmd = "open", dir = Folder, link = server.Link, cached = true });
+                    Redraw();
+                });
+                pick.GroupName = "servers";
+                Ui.Mark(pick, server.Link == store.Link);
+                var row = new DockPanel();
+                if (remove != null) { DockPanel.SetDock(remove, Dock.Right); row.Children.Add(remove); }
+                row.Children.Add(pick);
+                rows.Children.Add(row);
+            }
+            var content = new List<UIElement> { Ui.Say(w.ServersHint, 14.5, "", "Soft").At(0, 0, 0, 8), rows };
+            if (failed != "") content.Add(Ui.Say(w.Problem(failed), 14.5, "medium").At(0, 8, 0, 0));
+            if (store.Servers.Any(s => s.Foreign)) content.Add(Ui.Say(w.ForeignWarning, 12.5, "", "Soft").At(0, 10, 0, 0));
+            content.Add(Ui.Button(this, w.AddServer, () => Go(Page.Link), icon: "add").At(0, 14, 0, 0));
+            return Frame(w.Servers, true, content.ToArray());
         }
 
         string reportState = "";
@@ -748,7 +933,7 @@ namespace Maple
             return Frame(w.ReportTitle, true, note, Ui.Say(w.ReportHint, 12.5, "", "Soft").At(0, 10, 0, 14), send, failed);
         }
 
-        string newLink = "", linkProblem = "", scannedLink = "";
+        string linkProblem = "", scannedLink = "";
         bool linkBusy;
         Action<string, string, string> scanned = (link, error, tag) => { }; // what the engine has found in a picture
 
@@ -823,10 +1008,10 @@ namespace Maple
                 scannedLink = "";
                 Dispatcher.BeginInvoke(new Action(Check));
             }
-            var content = new List<UIElement> { Ui.Say(w.WelcomeHint, 14.5, "", "Soft").At(0, 0, 0, 14), field, problemText, buttons, codes };
+            var content = new List<UIElement> { Ui.Say(store.Link == "" ? w.WelcomeHint : w.AddHint, 14.5, "", "Soft").At(0, 0, 0, 14), field, problemText, buttons, codes };
             bool first = store.Link == "";
             if (first) content.Add(LanguageChoice().At(0, 30, 0, 0));
-            return Frame(first ? w.Welcome : w.ChangeLink, !first, content.ToArray());
+            return Frame(first ? w.Welcome : w.AddServer, !first, content.ToArray());
         }
 
         void SendPicture(byte[] grey, int width, int height, string tag) => engine.Send(new { cmd = "scan", tag, width, height, pixels = Convert.ToBase64String(grey) });
@@ -880,10 +1065,6 @@ namespace Maple
             linkProblem = error ?? "";
             if (error == "")
             {
-                store.Link = newLink;
-                store.Save();
-                problem = "";
-                Restart();
                 if (page == Page.Link) Go(Page.Home);
             }
             Redraw();
@@ -908,10 +1089,11 @@ namespace Maple
             var sites = account.Object("sites");
             if (sites != null && sites.Count > 1)
             {
-                list.Add(Ui.Lines(w.Exit, w.ExitHint).At(0, 18, 0, 6));
+                list.Add(Ui.Lines(w.Exit, store.Pin == "" ? w.ExitHint : w.ExitPinned).At(0, 18, 0, 6));
                 var options = new[] { ("", w.Automatic) }.Concat(sites.Keys.OrderByDescending(k => k, StringComparer.Ordinal).Select(k => (k, SiteName(k)))).ToArray();
-                list.Add(Ui.Choice(this, options, store.Prefer, key =>
+                list.Add(Ui.Choice(this, options, store.Pin == "" ? store.Prefer : store.Pin, key => // with a path chosen by hand no country is marked
                 {
+                    store.Pin = "";
                     store.Prefer = key;
                     store.Save();
                     engine.Tell(new { cmd = "prefer", prefer = Prefer });
@@ -931,7 +1113,7 @@ namespace Maple
                 if (account.Flag("foreign")) text = (account.Text("name") != "" ? mark + account.Text("name") + mark + "\n" : "") + w.Foreign;
                 list.Add(Ui.Line(this, w.Subscription, Ui.Say(text, 12.5, "", "Soft"), false, null));
             }
-            list.Add(Ui.Line(this, w.ChangeLink, null, true, () => Go(Page.Link)));
+            list.Add(Ui.Line(this, w.Servers, Ui.Say(w.ServersCount(w.Number(store.Servers.Count)), 12.5, "", "Soft"), true, () => { above = Page.Settings; Go(Page.Servers); }));
             var check = Ui.Say("", 12.5, "", "Soft");
             list.Add(Ui.Line(this, w.Version + " " + w.Release(Program.Version), check, false, () =>
             {

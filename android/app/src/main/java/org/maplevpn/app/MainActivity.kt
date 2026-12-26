@@ -53,6 +53,7 @@ import org.maplevpn.app.ui.Phone
 import org.maplevpn.app.ui.ReportPage
 import org.maplevpn.app.ui.Say
 import org.maplevpn.app.ui.ScanPage
+import org.maplevpn.app.ui.ServersPage
 import org.maplevpn.app.ui.SettingsPage
 import org.maplevpn.app.ui.Strip
 import org.maplevpn.app.ui.Type
@@ -68,6 +69,7 @@ private const val PATHS = "paths"
 private const val REPORT = "report"
 private const val SETTINGS = "settings"
 private const val APPS = "apps"
+private const val SERVERS = "servers"
 
 class MainActivity : ComponentActivity() {
     /** A link that was opened or shared into the app, or the address of a shared picture of its QR code. */
@@ -103,6 +105,7 @@ class MainActivity : ComponentActivity() {
 private fun Root(incoming: String, onTaken: () -> Unit) {
     var language by remember { mutableStateOf(Store.language) }
     var page by rememberSaveable { mutableStateOf(if (Store.link.isEmpty()) LINK else HOME) }
+    var above by rememberSaveable { mutableStateOf(SETTINGS) } // the page from which the servers were opened
     var offered by rememberSaveable { mutableStateOf("") }
     var picture by remember { mutableStateOf<Uri?>(null) }
     val status by Vpn.status.collectAsState()
@@ -175,7 +178,7 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
     Bars(mood)
     val direction = if (w.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalWords provides w, LocalLayoutDirection provides direction) {
-        BackHandler(page == SCAN || !home && Store.link.isNotEmpty()) { page = if (page == SCAN) LINK else if (page == APPS || page == LINK) SETTINGS else HOME }
+        BackHandler(page == SCAN || !home && Store.link.isNotEmpty()) { page = when (page) { SCAN -> LINK; LINK -> SERVERS; SERVERS -> above; APPS -> SETTINGS; else -> HOME } }
         AnimatedContent(
             page,
             transitionSpec = {
@@ -188,10 +191,11 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
             when (shown) {
                 HOME -> Home(
                     status, problem, { MainStrip(it, account, resumed, ::update) }, ::toggle,
-                    onPaths = { page = PATHS }, onReport = { page = REPORT }, onSettings = { page = SETTINGS },
+                    onPaths = { page = PATHS }, onReport = { page = REPORT }, onSettings = { page = SETTINGS }, onUpdate = ::update,
                 )
 
-                PATHS -> PathsPage(status) { page = HOME }
+                PATHS -> PathsPage(status, { above = PATHS; page = SERVERS }) { page = HOME }
+                SERVERS -> ServersPage({ page = above }) { offered = ""; picture = null; page = LINK }
                 REPORT -> ReportPage { page = HOME }
                 APPS -> AppsPage { page = SETTINGS }
                 SCAN -> ScanPage({ page = LINK }) {
@@ -200,12 +204,12 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
                 }
 
                 SETTINGS -> SettingsPage(
-                    account, { page = HOME }, ::language, { page = APPS }, { offered = ""; picture = null; page = LINK },
+                    account, { page = HOME }, ::language, { page = APPS }, { above = SETTINGS; page = SERVERS },
                     remember(resumed) { Phone.runsInBackground(context) },
                     { runCatching { context.startActivity(Phone.askForBackground()) } }, ::update,
                 )
 
-                else -> Welcome(offered, picture, ::language, { offered = ""; picture = null; page = SCAN }, if (Store.link.isEmpty()) null else ({ page = SETTINGS })) {
+                else -> Welcome(offered, picture, ::language, { offered = ""; picture = null; page = SCAN }, if (Store.link.isEmpty()) null else ({ page = SERVERS })) {
                     offered = ""
                     picture = null
                     Vpn.problem.value = ""
@@ -234,7 +238,7 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
                     onDismissRequest = onTaken,
                     containerColor = paper.ground,
                     title = { Say(w.replaceTitle, Type.figure, paper.text) },
-                    text = { Say(w.replaceText(if (incoming.startsWith("https://")) incoming.substring(8).substringBefore('/') else incoming.substringBefore(':')), Type.body, paper.soft) },
+                    text = { Say(w.replaceText(if (incoming.startsWith("https://")) incoming.substring(8).substringBefore('/') else w.foreignServer + " (${incoming.substringBefore(':')})"), Type.body, paper.soft) },
                     confirmButton = {
                         Link(w.replace, paper.text) {
                             offered = incoming

@@ -83,6 +83,26 @@ abstract class Words {
     abstract val changes: String
     abstract fun change(c: Change, from: String, to: String): String
 
+    // servers
+    abstract val servers: String
+    abstract val server: String
+    abstract val serversHint: String
+    abstract fun serversCount(n: String): String
+    abstract val ownServer: String
+    abstract val foreignServer: String
+    abstract val foreignWarning: String
+    abstract val addServer: String
+    abstract val addHint: String
+    abstract val remove: String
+    abstract fun removeTitle(name: String): String
+    abstract val removeText: String
+    abstract val pathsOff: String
+    abstract val automaticPath: String
+    abstract val trying: String
+    abstract val byHand: String
+    abstract val chosenAway: String
+    abstract val exitPinned: String
+
     // settings
     abstract val settings: String
     abstract val language: String
@@ -104,7 +124,6 @@ abstract class Words {
     abstract fun until(date: String?): String
     abstract val foreign: String
     abstract val foreignReport: String
-    abstract val changeLink: String
     abstract val version: String
     abstract val checkUpdate: String
     abstract val upToDate: String
@@ -212,9 +231,9 @@ object English : Words() {
     override val scanText = "Hold the QR code in front of the camera."
     override val picture = "Open picture"
     override val cameraNeeded = "The app needs the camera to read the QR code. It uses it for nothing else."
-    override val replaceTitle = "Use the new link?"
-    override fun replaceText(host: String) = "The app will use the subscription from $host instead of the present one."
-    override val replace = "Use it"
+    override val replaceTitle = "Add this server?"
+    override fun replaceText(host: String) = "The app will use $host from now on. Your other servers stay in the list."
+    override val replace = "Add"
     override val cancel = "Cancel"
 
     override fun updateReady(version: String) = "Version $version is ready"
@@ -239,7 +258,7 @@ object English : Words() {
     override val notSent = "The report was not sent. Try again when you are connected."
 
     override val paths = "Paths"
-    override val pathsHint = "The app tests these by itself and moves to a faster one when it needs to."
+    override val pathsHint = "On Automatic the app moves to the fastest path by itself. You can also choose one by hand, while connected."
     override val inUse = "In use"
     override fun fastest(speed: String) = "up to $speed"
     override val blocked = "Blocked"
@@ -249,11 +268,31 @@ object English : Words() {
     override val changes = "Recent changes"
     override fun change(c: Change, from: String, to: String) = when {
         c.kind == "down" -> "Lost the connection"
+        c.why == "chosen" -> "Moved to $to, your choice"
         c.why == "first" -> "Connected through $to"
         c.why == "faster" -> "Moved to $to, it was faster"
         c.why == "slow" -> "$from became slow, moved to $to"
         else -> "$from stopped answering, moved to $to"
     }
+
+    override val servers = "Servers"
+    override val server = "Server"
+    override val serversHint = "Keep several servers here and tap the one you want to use. Maple never changes the server by itself."
+    override fun serversCount(n: String) = if (n == "1") "1 server" else "$n servers"
+    override val ownServer = "Your Maple subscription"
+    override val foreignServer = "Server of somebody else"
+    override val foreignWarning = "The owner of a server can see which websites you open. Only use servers of people you trust."
+    override val addServer = "Add server"
+    override val addHint = "Paste or scan the link of another server: vless, vmess, trojan, ss, hysteria2, tuic, or a second Maple link. The servers you have now stay."
+    override val remove = "Remove"
+    override fun removeTitle(name: String) = "Remove $name?"
+    override val removeText = "You need its link to add it again."
+    override val pathsOff = "Connect first. Then you can see the paths and choose one."
+    override val automaticPath = "Always the fastest one"
+    override val trying = "Trying"
+    override val byHand = "your choice"
+    override val chosenAway = "The path you chose does not answer now. Another one is in use until it works again."
+    override val exitPinned = "You have chosen one path by hand. Choosing here ends that."
 
     override val settings = "Settings"
     override val language = "Language"
@@ -275,7 +314,6 @@ object English : Words() {
     override fun until(date: String?) = if (date == null) "No end date" else "Until $date"
     override val foreign = "Server of somebody else. Its owner can see which websites you open."
     override val foreignReport = "A report can only be sent for your own subscription, not for a server of somebody else."
-    override val changeLink = "Change link"
     override val version = "Version"
     override val checkUpdate = "Check for updates"
     override val upToDate = "You have the newest version"
@@ -339,9 +377,9 @@ object Persian : Words() {
     override val scanText = "بارکد را جلوی دوربین بگیرید."
     override val picture = "عکس بارکد"
     override val cameraNeeded = "برنامه برای خواندن بارکد به دوربین نیاز دارد و برای کار دیگری از آن استفاده نمی‌کند."
-    override val replaceTitle = "از لینک جدید استفاده شود؟"
-    override fun replaceText(host: String) = "برنامه به‌جای اشتراک فعلی، از اشتراک $host استفاده می‌کند."
-    override val replace = "استفاده کن"
+    override val replaceTitle = "این سرور اضافه شود؟"
+    override fun replaceText(host: String) = "از این به بعد از $host استفاده می‌شود. سرورهای دیگر شما در فهرست می‌مانند."
+    override val replace = "اضافه کن"
     override val cancel = "لغو"
 
     override fun updateReady(version: String) = "نسخهٔ $version آماده است"
@@ -366,7 +404,7 @@ object Persian : Words() {
     override val notSent = "گزارش فرستاده نشد. وقتی وصل شدید دوباره امتحان کنید."
 
     override val paths = "مسیرها"
-    override val pathsHint = "برنامه خودش این‌ها را می‌سنجد و هر وقت لازم باشد به مسیر سریع‌تر می‌رود."
+    override val pathsHint = "در حالت خودکار، برنامه خودش به سریع‌ترین مسیر می‌رود. وقتی وصل هستید، می‌توانید یکی را هم دستی انتخاب کنید."
     override val inUse = "در حال استفاده"
     override fun fastest(speed: String) = "سرعت تا $speed"
     override val blocked = "بسته"
@@ -376,11 +414,31 @@ object Persian : Words() {
     override val changes = "تغییرهای اخیر"
     override fun change(c: Change, from: String, to: String) = when {
         c.kind == "down" -> "اتصال قطع شد"
+        c.why == "chosen" -> "به انتخاب شما به $to رفت"
         c.why == "first" -> "با $to وصل شد"
         c.why == "faster" -> "به $to رفت، چون سریع‌تر بود"
         c.why == "slow" -> "$from کُند شده بود، به $to رفت"
         else -> "$from جواب نمی‌داد، به $to رفت"
     }
+
+    override val servers = "سرورها"
+    override val server = "سرور"
+    override val serversHint = "می‌توانید چند سرور داشته باشید. روی هر کدام بزنید از همان استفاده می‌شود. Maple هیچ‌وقت خودش سرور را عوض نمی‌کند."
+    override fun serversCount(n: String) = "$n سرور"
+    override val ownServer = "اشتراک Maple شما"
+    override val foreignServer = "سرور شخص دیگر"
+    override val foreignWarning = "صاحب هر سرور می‌تواند ببیند چه سایت‌هایی را باز می‌کنید. فقط از سرور کسی استفاده کنید که به او اعتماد دارید."
+    override val addServer = "اضافه کردن سرور"
+    override val addHint = "لینک یا بارکد سرور دیگری را وارد کنید: vless، vmess، trojan، ss، hysteria2، tuic یا یک لینک دیگر Maple. سرورهای فعلی شما می‌مانند."
+    override val remove = "حذف"
+    override fun removeTitle(name: String) = "$name حذف شود؟"
+    override val removeText = "برای اضافه کردن دوباره‌اش به لینک آن نیاز دارید."
+    override val pathsOff = "اول وصل شوید. بعد مسیرها را می‌بینید و می‌توانید یکی را انتخاب کنید."
+    override val automaticPath = "همیشه سریع‌ترین مسیر"
+    override val trying = "در حال امتحان"
+    override val byHand = "انتخاب شما"
+    override val chosenAway = "مسیری که انتخاب کرده‌اید الان جواب نمی‌دهد. تا وقتی دوباره کار کند، از مسیر دیگری استفاده می‌شود."
+    override val exitPinned = "الان یک مسیر را دستی انتخاب کرده‌اید. با انتخاب کشور، آن کنار گذاشته می‌شود."
 
     override val settings = "تنظیمات"
     override val language = "زبان"
@@ -402,7 +460,6 @@ object Persian : Words() {
     override fun until(date: String?) = if (date == null) "بدون تاریخ پایان" else "تا $date"
     override val foreign = "سرور شخص دیگری است. صاحب آن می‌تواند ببیند چه سایت‌هایی را باز می‌کنید."
     override val foreignReport = "گزارش را فقط برای اشتراک خود Maple می‌شود فرستاد، نه برای سرور شخص دیگر."
-    override val changeLink = "عوض کردن لینک"
     override val version = "نسخه"
     override val checkUpdate = "بررسی نسخهٔ جدید"
     override val upToDate = "آخرین نسخه را دارید"

@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,7 +42,7 @@ type PathOptions struct {
 
 type Options struct {
 	Paths     []PathOptions `json:"paths"`
-	Prefer    string        `json:"prefer,omitempty"`     // a site or tag to favour while it works
+	Prefer    string        `json:"prefer,omitempty"`     // a site to favour, or the path that the user chose
 	StateFile string        `json:"state_file,omitempty"` // remembers the last good path for Wi-Fi and for mobile data
 	PingHosts []string      `json:"ping_hosts,omitempty"` // public pages without content: is an exit online?
 }
@@ -49,7 +50,8 @@ type Options struct {
 const (
 	testBytes  = 160_000 // a full comparison
 	checkBytes = 100_000 // a comparison while the user is waiting; must exceed what a choking network lets through first
-	preferPush = 3.0     // seconds added to the paths that are not preferred
+	preferPush = 3.0     // seconds added to the paths that are not in the preferred country
+	pinPush    = 1000.0  // the same when the user chose one path: another one is only used while that one is dead
 )
 
 type path struct {
@@ -141,7 +143,7 @@ func New(ctx context.Context, router adapter.Router, logger log.ContextLogger, t
 	}
 	return &Smart{
 		Adapter: outbound.NewAdapter(Type, tag, []string{N.NetworkTCP, N.NetworkUDP}, tags),
-		ctx:     ctx, logger: logger, options: options, prefer: options.Prefer,
+		ctx:     ctx, logger: logger, options: options, prefer: options.known(options.Prefer),
 		manager: service.FromContext[adapter.OutboundManager](ctx),
 		network: service.FromContext[adapter.NetworkManager](ctx),
 		pause:   service.FromContext[pause.Manager](ctx),
@@ -200,10 +202,13 @@ func (s *Smart) InterfaceUpdated(ctx context.Context) {
 func (s *Smart) ms() int64 { return time.Since(s.t0).Milliseconds() }
 
 func (p *path) penalty(prefer string) float64 {
-	if prefer != "" && p.Tag != prefer && p.Site != prefer {
-		return p.Penalty + preferPush
+	switch {
+	case prefer == "" || p.Site == prefer || p.Tag == prefer || p.is(prefer):
+		return p.Penalty
+	case strings.HasPrefix(prefer, Pin):
+		return p.Penalty + pinPush
 	}
-	return p.Penalty
+	return p.Penalty + preferPush
 }
 
 // cost orders paths: measured seconds plus penalty; unmeasured ones are guessed from their latency.
@@ -469,8 +474,9 @@ func (s *Smart) lose(why string) {
 	changed()
 }
 
-// SetPrefer steers to a site or a single path ("" = automatic). It stays a preference: a dead path is still left.
+// SetPrefer steers to a site or to a single path ("" = automatic). A dead path is left all the same.
 func (s *Smart) SetPrefer(v string) {
+	v = s.options.known(v)
 	s.mu.Lock()
 	changed := s.prefer != v
 	s.prefer = v

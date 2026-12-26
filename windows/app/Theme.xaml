@@ -161,6 +161,35 @@
     </Setter>
   </Style>
 
+  <!-- One line of a list from which one is chosen. -->
+  <Style x:Key="Pick" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Grid MinHeight="54">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <Border x:Name="Glow" Grid.ColumnSpan="2" Margin="-12,0" Background="{DynamicResource Plate}" CornerRadius="14" Opacity="0" />
+            <Grid Width="20" Height="20" Margin="0,0,14,0" VerticalAlignment="Center">
+              <Ellipse x:Name="Ring" Stroke="{DynamicResource Soft}" StrokeThickness="2" />
+              <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{DynamicResource Text}" Opacity="0" />
+            </Grid>
+            <ContentPresenter Grid.Column="1" VerticalAlignment="Center" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value=".7" /></Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Dot" Property="Opacity" Value="1" />
+              <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Text}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style x:Key="Field" TargetType="TextBox">
     <Setter Property="Foreground" Value="{DynamicResource Text}" />
     <Setter Property="CaretBrush" Value="{DynamicResource Text}" />

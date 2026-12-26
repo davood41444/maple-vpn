@@ -7,12 +7,20 @@ using System.Web.Script.Serialization;
 
 namespace Maple
 {
+    public class Server
+    {
+        public string Link = "", Name = "";
+        public bool Foreign; // not our own subscription
+    }
+
     /// <summary>The settings of this computer, in %LOCALAPPDATA%\Maple VPN\settings.json.</summary>
     class Store
     {
         public string Link = "";
         public string Language = "";
+        public List<Server> Servers = new List<Server>(); // every link the user has added; Link is the one in use
         public string Prefer = "";          // exit country, "" = automatic
+        public string Pin = "";             // one path chosen by hand, "path:" and its name; counts more than the country
         public bool LocalSkip = true;       // Iranian sites around the VPN
         public bool StartWithWindows = true;
         public string SeenNotice = "";
@@ -29,6 +37,7 @@ namespace Maple
             try { s = new JavaScriptSerializer().Deserialize<Store>(File.ReadAllText(FileName, Encoding.UTF8)); }
             catch (Exception) { }
             s = s ?? new Store();
+            s.Servers = s.Servers ?? new List<Server>();
             if (s.Language == "")
             {
                 bool persian = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fa" || TimeZoneInfo.Local.Id == "Iran Standard Time";

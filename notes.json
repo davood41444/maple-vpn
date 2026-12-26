@@ -1,4 +1,4 @@
 {
-  "fa": "راه‌های اتصال تازه برای وقتی که فیلترینگ شدیدتر می‌شود؛ برنامه خودش هر وقت لازم باشد از آن‌ها استفاده می‌کند. لینک و بارکد سرورهای دیگر (vless، vmess، trojan، ss، hysteria2 و tuic) هم کار می‌کند.",
-  "en": "New ways to connect for days with heavier filtering; the app uses them by itself when they are needed. Links and QR codes of other servers (vless, vmess, trojan, ss, hysteria2, tuic) work too."
+  "fa": "حالا می‌توانید مسیر را خودتان هم انتخاب کنید، حتی وقتی وصل هستید. می‌توانید چند سرور داشته باشید و بینشان جابه‌جا شوید. شمارهٔ نسخه و دکمهٔ به‌روزرسانی بالای صفحهٔ اول است.",
+  "en": "You can now choose the path yourself, even while connected. Keep several servers and switch between them. The version number and the update button are at the top of the first page."
 }

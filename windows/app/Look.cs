@@ -99,6 +99,8 @@ namespace Maple
                 case "scan": d = "M4.5,4.5 L9.5,4.5 L9.5,9.5 L4.5,9.5 Z M14.5,4.5 L19.5,4.5 L19.5,9.5 L14.5,9.5 Z M4.5,14.5 L9.5,14.5 L9.5,19.5 L4.5,19.5 Z M14.5,14.5 L14.5,16.5 M19.5,14.5 L19.5,19.5 L16.5,19.5"; break;
                 case "picture": d = "M6,4.5 L18,4.5 Q20,4.5 20,6.5 L20,17.5 Q20,19.5 18,19.5 L6,19.5 Q4,19.5 4,17.5 L4,6.5 Q4,4.5 6,4.5 Z M4.5,16.5 L9,11.5 L12.5,15 L15,12.5 L19.5,17 M15.5,8.5 L15.6,8.5"; break;
                 case "corners": d = "M2,6 L2,3.4 Q2,2 3.4,2 L6,2 M18,2 L20.6,2 Q22,2 22,3.4 L22,6 M22,18 L22,20.6 Q22,22 20.6,22 L18,22 M6,22 L3.4,22 Q2,22 2,20.6 L2,18"; break;
+                case "add": d = "M12,5 L12,19 M5,12 L19,12"; break;
+                case "remove": d = "M5,7 L19,7 M9.5,7 L9.5,4.5 L14.5,4.5 L14.5,7 M7,7 L7.8,19.5 L16.2,19.5 L17,7"; break;
                 case "minimize": d = "M6,12 L18,12"; break;
                 default: d = "M7,7 L17,17 M17,7 L7,17"; break; // close
             }
@@ -147,6 +149,28 @@ namespace Maple
             var plate = new Border { Child = row, CornerRadius = new CornerRadius(17, 17, 17, 5) };
             plate.SetResourceReference(Border.BackgroundProperty, "Plate");
             return plate;
+        }
+
+        /// <summary>One line of a list from which one is chosen, with room for something at its end.</summary>
+        public static RadioButton Pick(FrameworkElement owner, string name, FrameworkElement text, FrameworkElement end, Action choose)
+        {
+            var row = new DockPanel();
+            if (end != null) { DockPanel.SetDock(end, Dock.Right); row.Children.Add(end); }
+            row.Children.Add(text);
+            var r = new RadioButton { Style = (Style)owner.FindResource("Pick"), Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetName(r, name);
+            r.Checked += (s, e) => { if (!marking) choose(); }; // not Click: screen readers choose without one
+            return r;
+        }
+
+        static bool marking;
+
+        /// <summary>Shows a line as chosen, without choosing it.</summary>
+        public static void Mark(RadioButton r, bool chosen)
+        {
+            marking = true;
+            r.IsChecked = chosen;
+            marking = false;
         }
 
         /// <summary>Title with an explanation below it.</summary>

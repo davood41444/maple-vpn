@@ -29,8 +29,14 @@ object Store {
     /** Iranian sites go around the VPN. */
     var localSkip by Flag(true)
 
+    /** Every link the user has added, see [Servers]. */
+    var servers by Text()
+
     /** Chosen exit country, "" = automatic. */
     var prefer by Text()
+
+    /** One path chosen by hand, "path:" and its name. It counts more than the country. "" = automatic. */
+    var pin by Text()
 
     /** Changes to the automatic list of apps that stay outside the VPN. */
     var appsOutside by Names()

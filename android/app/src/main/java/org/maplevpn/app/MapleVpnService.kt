@@ -85,7 +85,7 @@ class MapleVpnService : VpnService(), Platform {
             show()
             if (Mobile.profile().isEmpty()) Subscription.fetch()
             Mobile.stop()
-            Mobile.start(this, Store.prefer, Store.localSkip)
+            Mobile.start(this, Store.link, Vpn.choice, Store.localSkip)
             Store.wanted = true
             Guard.set(this)
             changed()

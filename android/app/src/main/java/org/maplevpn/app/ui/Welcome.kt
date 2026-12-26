@@ -34,8 +34,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplevpn.app.Phase
 import org.maplevpn.app.Pictures
+import org.maplevpn.app.Servers
 import org.maplevpn.app.Store
-import org.maplevpn.app.Subscription
 import vpn.maple.mobile.Mobile
 
 /**
@@ -62,10 +62,9 @@ fun Welcome(offered: String, picture: Uri?, onLanguage: (String) -> Unit, onScan
         busy = true
         problem = ""
         scope.launch {
-            val failed = withContext(Dispatchers.IO) { runCatching { Subscription.fetch(link) }.exceptionOrNull()?.message }
+            val failed = withContext(Dispatchers.IO) { runCatching { Servers.use(link, cached = false) }.exceptionOrNull()?.message }
             busy = false
             if (failed == null) {
-                Store.link = link
                 onDone()
             } else {
                 problem = failed
@@ -73,7 +72,7 @@ fun Welcome(offered: String, picture: Uri?, onLanguage: (String) -> Unit, onScan
         }
     }
 
-    /** [sure]: this link may replace the one in use without another question. */
+    /** [sure]: this link may take the place of the one in use without another question. */
     fun read(picture: Uri, sure: Boolean) {
         if (busy) return
         busy = true
@@ -95,14 +94,14 @@ fun Welcome(offered: String, picture: Uri?, onLanguage: (String) -> Unit, onScan
             read(picture, onBack == null) // any app can send one
         }
     }
-    Page(if (onBack == null) "Maple VPN" else w.changeLink, mood, onBack) {
+    Page(if (onBack == null) "Maple VPN" else w.addServer, mood, onBack) {
         if (onBack == null) {
             // the first thing a new user sees: whose app this is, and in which language it speaks
             Choice(listOf("fa" to "فارسی", "en" to "English"), Store.language, mood, onLanguage)
             Leaf(mood, Phase.Off, emptyList(), false, w.next, w.off, Modifier.align(Alignment.CenterHorizontally).padding(top = 26.dp, bottom = 14.dp).size(190.dp), null)
         }
-        Say(w.welcome, Type.title, mood.text, Modifier.padding(bottom = 4.dp))
-        Say(w.welcomeHint, Type.body, mood.soft, Modifier.padding(bottom = 16.dp))
+        if (onBack == null) Say(w.welcome, Type.title, mood.text, Modifier.padding(bottom = 4.dp))
+        Say(if (onBack == null) w.welcomeHint else w.addHint, Type.body, mood.soft, Modifier.padding(bottom = 16.dp))
         Field(text, "https://", mood, { text = it; problem = "" }, link = true, options = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
         if (problem.isNotEmpty()) Say(w.problem(problem), Type.body, mood.alert, Modifier.padding(top = 12.dp))
         Row(Modifier.fillMaxWidth().padding(top = 16.dp).height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) {

@@ -28,6 +28,7 @@ type command struct {
 	Note   string `json:"note"`
 	Device string `json:"device"`
 	Direct bool   `json:"direct"`
+	Cached bool   `json:"cached"` // "open": what is stored of the server will do
 	Local  bool   `json:"local"`  // Iranian sites around the VPN
 	Tag    string `json:"tag"`    // comes back with the answer to "fetch" and "scan"
 	Pixels []byte `json:"pixels"` // a grey picture
@@ -78,6 +79,7 @@ func main() {
 // talk serves one window until it is closed. The VPN ends with it, however that happens.
 func talk(from io.Reader, w *window) {
 	shown.Store(w)
+	defer core.Gone()
 	defer core.Stop()
 	defer shown.Store(nil)
 	done := make(chan struct{})
@@ -103,7 +105,7 @@ func talk(from io.Reader, w *window) {
 			c.Dir = w.dir
 		}
 		switch c.Cmd {
-		case "start", "stop", "prefer", "recheck": // in order
+		case "start", "stop", "prefer", "recheck", "forget": // in order
 			w.handle(c)
 		default:
 			go w.handle(c)
@@ -143,9 +145,11 @@ func (w *window) handle(c command) {
 			w.fail("started", err)
 			return
 		}
+		core.Here(c.Dir, c.Link)
 		w.say(map[string]any{"ev": "started", "ok": true})
 	case "stop":
 		core.Stop()
+		core.Gone()
 		w.say(map[string]any{"ev": "stopped"})
 	case "prefer":
 		core.Prefer(c.Prefer)
@@ -170,11 +174,21 @@ func (w *window) handle(c command) {
 	case "fetch":
 		p, changed, err := core.Fetch(c.Dir, c.Link, c.Direct)
 		if err != nil {
-			w.say(map[string]any{"ev": "profile", "ok": false, "error": err.Error(), "tag": c.Tag})
+			w.say(map[string]any{"ev": "profile", "ok": false, "error": err.Error(), "tag": c.Tag, "link": c.Link})
 			return
 		}
 		p.Config = nil
-		w.say(map[string]any{"ev": "profile", "ok": true, "changed": changed, "profile": p, "tag": c.Tag})
+		w.say(map[string]any{"ev": "profile", "ok": true, "changed": changed, "profile": p, "tag": c.Tag, "link": c.Link})
+	case "open": // another server
+		p, err := core.Open(c.Dir, c.Link, c.Cached)
+		if err != nil {
+			w.say(map[string]any{"ev": "opened", "ok": false, "error": err.Error(), "link": c.Link})
+			return
+		}
+		p.Config = nil
+		w.say(map[string]any{"ev": "opened", "ok": true, "profile": p, "link": c.Link})
+	case "forget":
+		core.Forget(c.Dir, c.Link)
 	case "profile": // the stored one
 		p, err := core.LoadProfile(c.Dir)
 		if err != nil {

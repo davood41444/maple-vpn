@@ -8,7 +8,7 @@ data class Account(
     val name: String, val used: Long, val quota: Long, val expire: Long,
     val sites: Map<String, Map<String, String>>, val notice: Map<String, String>, val prefer: String, val fetched: Long,
     /** The servers of somebody else: there is no panel behind them. */
-    val foreign: Boolean,
+    val foreign: Boolean, val host: String,
 )
 
 /** The profile behind the user's link. All functions except [load] use the network: call them off the main thread. */
@@ -16,16 +16,32 @@ object Subscription {
     val account = MutableStateFlow<Account?>(null)
 
     fun load() {
+        Servers.load()
         account.value = Mobile.profile().takeIf { it.isNotEmpty() }?.let { parse(JSONObject(it)) }
+        // the engine of older versions did not know whose profile it has
+        if (Servers.list.value.isEmpty()) account.value?.let {
+            runCatching { Mobile.open(Store.link, true) }
+            Servers.keep(Store.link, it)
+        }
+    }
+
+    /** Makes another server the one in use. */
+    fun open(link: String, cached: Boolean) {
+        val now = parse(JSONObject(Mobile.open(link, cached)))
+        account.value = now
+        Vpn.problem.value = ""
+        Servers.keep(link, now)
     }
 
     /** Fails with a short code: link, disabled, network or server. True when the connection settings changed. */
     fun fetch(link: String = Store.link, direct: Boolean = false): Boolean {
         val answer = JSONObject(Mobile.fetch(link, direct))
         val now = parse(answer.getJSONObject("profile"))
+        if (link != Store.link) return false // the user has changed to another server meanwhile
         account.value = now
+        Servers.keep(link, now)
         if (Vpn.problem.value in Vpn.refused) Vpn.problem.value = ""
-        if (Store.prefer.isEmpty()) Mobile.prefer(now.prefer)
+        if (Vpn.choice.isEmpty()) Mobile.prefer(now.prefer)
         return answer.getBoolean("changed")
     }
 
@@ -38,7 +54,7 @@ object Subscription {
         return Account(
             o.optString("name"), o.optLong("used"), o.optLong("quota"), o.optLong("expire"),
             sites?.keys()?.asSequence()?.associateWith { texts(sites.optJSONObject(it)) } ?: emptyMap(),
-            texts(o.optJSONObject("notice")), o.optString("prefer"), o.optLong("fetched"), o.optBoolean("foreign"),
+            texts(o.optJSONObject("notice")), o.optString("prefer"), o.optLong("fetched"), o.optBoolean("foreign"), o.optString("host"),
         )
     }
 }

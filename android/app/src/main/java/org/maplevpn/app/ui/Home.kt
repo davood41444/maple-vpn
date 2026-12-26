@@ -3,6 +3,7 @@ package org.maplevpn.app.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,35 +20,47 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.maplevpn.app.BuildConfig
 import org.maplevpn.app.Phase
 import org.maplevpn.app.Status
+import org.maplevpn.app.Store
 import org.maplevpn.app.Subscription
+import org.maplevpn.app.Updates
 import org.maplevpn.app.Vpn
 
 @Composable
 fun Home(
     status: Status, problem: String, strip: @Composable (Mood) -> Unit,
-    onToggle: () -> Unit, onPaths: () -> Unit, onReport: () -> Unit, onSettings: () -> Unit,
+    onToggle: () -> Unit, onPaths: () -> Unit, onReport: () -> Unit, onSettings: () -> Unit, onUpdate: () -> Unit,
 ) {
     val w = LocalWords.current
     val mood = moodOf(status.phase)
@@ -70,7 +83,7 @@ fun Home(
                     Spacer(Modifier.height(18.dp))
                 }
                 Column(Modifier.weight(1.1f).fillMaxHeight()) {
-                    Bar(mood, onSettings)
+                    Bar(mood, onSettings, onUpdate)
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.Center) {
                         strip(mood)
                         Words(status, problem, mood)
@@ -86,7 +99,7 @@ fun Home(
                 Modifier.widthIn(max = 620.dp).align(Alignment.TopCenter).fillMaxSize().padding(horizontal = 26.dp)
                     .then(if (short) Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight) else Modifier),
             ) {
-                Bar(mood, onSettings)
+                Bar(mood, onSettings, onUpdate)
                 strip(mood)
                 if (short) Spacer(Modifier.weight(1f))
                 Box((if (short) Modifier.height(170.dp) else Modifier.weight(1f)).fillMaxWidth(), Alignment.Center) {
@@ -104,11 +117,49 @@ fun Home(
 }
 
 @Composable
-private fun Bar(mood: Mood, onSettings: () -> Unit) =
+private fun Bar(mood: Mood, onSettings: () -> Unit, onUpdate: () -> Unit) =
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Say("Maple VPN", Type.figure, mood.text)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Say("Maple VPN", Type.figure, mood.text)
+            Version(mood, onUpdate)
+        }
         IconButton(Lines.settings, LocalWords.current.settings, mood.text, 11.dp, onSettings)
     }
+
+/** The number of this version. A tap looks for a new one; when there is one, this is the button that installs it. */
+@Composable
+private fun Version(mood: Mood, onUpdate: () -> Unit) {
+    val w = LocalWords.current
+    val scope = rememberCoroutineScope()
+    val offer by Updates.offer.collectAsState()
+    val progress by Updates.progress.collectAsState()
+    var answer by remember { mutableStateOf("") }
+    val new = offer != null && progress < 0
+    val text = when {
+        new -> w.updateNow
+        answer.isNotEmpty() -> answer
+        else -> w.release(BuildConfig.VERSION_NAME)
+    }
+    Box(
+        Modifier.padding(start = 4.dp).clip(RoundedCornerShape(50))
+            .clickable(role = Role.Button, onClickLabel = if (new) w.updateNow else w.checkUpdate) {
+                if (new) onUpdate()
+                else if (answer.isEmpty() && progress < 0) scope.launch {
+                    answer = "…"
+                    val heard = withContext(Dispatchers.IO) { Updates.check(now = true) }
+                    answer = if (!heard) w.noAnswer else if (Updates.offer.value == null) w.upToDate else ""
+                    delay(3500)
+                    answer = ""
+                }
+            }.heightIn(min = 44.dp),
+        Alignment.Center,
+    ) {
+        Say(
+            text, if (new) Type.small.copy(fontWeight = FontWeight.Bold) else Type.small, if (new) Color.White else mood.soft,
+            (if (new) Modifier.clip(RoundedCornerShape(50)).background(Teal) else Modifier).padding(horizontal = if (new) 12.dp else 8.dp, vertical = 5.dp), lines = 1,
+        )
+    }
+}
 
 @Composable
 private fun Words(status: Status, problem: String, mood: Mood) {
@@ -125,7 +176,10 @@ private fun Words(status: Status, problem: String, mood: Mood) {
     }
     val hint = when {
         status.phase == Phase.Off -> if (problem.isEmpty()) w.offHint else w.problem(problem)
-        status.phase == Phase.On -> w.through(Subscription.siteName(status.site)) + if (status.ping > 0) " · " + w.ping(status.ping) else ""
+        status.phase == Phase.On -> listOfNotNull(
+            w.through(Subscription.siteName(status.site)), if (status.ping > 0) w.ping(status.ping) else null,
+            if (Store.pin == "path:" + status.path.substringBefore('~')) w.byHand else null,
+        ).joinToString(" · ")
         status.offline -> w.offlineHint
         problem in Vpn.refused -> w.problem(problem)
         stuck -> w.stuckHint

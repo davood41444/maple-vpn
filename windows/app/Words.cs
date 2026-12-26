@@ -37,9 +37,13 @@ namespace Maple
         public abstract string Fastest(string speed);
         public abstract string Change(string kind, string why, string from, string to);
 
+        // servers
+        public string Servers, Server, ServersHint, OwnServer, ForeignServer, ForeignWarning, AddServer, AddHint, Remove, PathsOff, AutomaticPath, Trying, ByHand, ChosenAway, ExitPinned, RemoveSure;
+        public abstract string ServersCount(string n);
+
         // settings
         public string Settings, Language, Exit, ExitHint, Automatic, StartWithWindows, StartWithWindowsHint, LocalSkip, LocalSkipHint;
-        public string Subscription, Foreign, ForeignReport, ChangeLink, Version, CheckUpdate, UpToDate, NoAnswer, Source, SourceHint, Designed, Back, Minimize, CloseWindow;
+        public string Subscription, Foreign, ForeignReport, Version, CheckUpdate, UpToDate, NoAnswer, Source, SourceHint, Designed, Back, Minimize, CloseWindow;
         public abstract string Usage(string used, string quota);
         public abstract string Until(string date);
 
@@ -94,13 +98,29 @@ namespace Maple
             ReportHint = "The report has the state of the paths and technical errors. It has no websites and no addresses.";
             ReportNote = "For example: Instagram does not open"; Send = "Send report"; Sending = "Sending report"; Sent = "Report sent";
             NotSent = "The report was not sent. Try again when you are connected.";
-            Paths = "Paths"; PathsHint = "The app tests these by itself and moves to a faster one when it needs to.";
+            Paths = "Paths"; PathsHint = "On Automatic the app moves to the fastest path by itself. You can also choose one by hand, while connected.";
             InUse = "In use"; Blocked = "Blocked"; Slow = "Slow"; Untested = "Not tested"; TestAgain = "Test again"; Changes = "Recent changes";
+            Servers = "Servers";
+            Server = "Server";
+            ServersHint = "Keep several servers here and tap the one you want to use. Maple never changes the server by itself.";
+            OwnServer = "Your Maple subscription";
+            ForeignServer = "Server of somebody else";
+            ForeignWarning = "The owner of a server can see which websites you open. Only use servers of people you trust.";
+            AddServer = "Add server";
+            AddHint = "Paste or scan the link of another server: vless, vmess, trojan, ss, hysteria2, tuic, or a second Maple link. The servers you have now stay.";
+            Remove = "Remove";
+            PathsOff = "Connect first. Then you can see the paths and choose one.";
+            AutomaticPath = "Always the fastest one";
+            Trying = "Trying";
+            ByHand = "your choice";
+            ChosenAway = "The path you chose does not answer now. Another one is in use until it works again.";
+            ExitPinned = "You have chosen one path by hand. Choosing here ends that.";
+            RemoveSure = "Remove it?";
             Settings = "Settings"; Language = "Language"; Exit = "Exit country"; ExitHint = "Websites see you in this country."; Automatic = "Automatic";
             StartWithWindows = "Start with Windows"; StartWithWindowsHint = "Connects by itself when you sign in.";
             LocalSkip = "Iranian sites without the VPN"; LocalSkipHint = "Banks and shops in Iran often refuse a foreign address.";
             Subscription = "Subscription"; Foreign = "Server of somebody else. Its owner can see which websites you open."; ForeignReport = "A report can only be sent for your own subscription, not for a server of somebody else.";
-            ChangeLink = "Change link"; Version = "Version"; CheckUpdate = "Check for updates";
+            Version = "Version"; CheckUpdate = "Check for updates";
             UpToDate = "You have the newest version"; NoAnswer = "The server did not answer";
             Source = "Open source"; SourceHint = "Free software under GPLv3. It contains sing-box."; Designed = "Designed and developed by Davood";
             Back = "Back"; Minimize = "Minimize"; CloseWindow = "Close";
@@ -134,10 +154,12 @@ namespace Maple
         public override string Updating(string percent) => "Downloading, " + percent + "%";
         public override string NearlyUsed(string left) => left + " of your data is left";
         public override string EndsSoon(string date) => "Your subscription ends on " + date;
+        public override string ServersCount(string n) => n == "1" ? "1 server" : n + " servers";
         public override string Fastest(string speed) => "up to " + speed;
 
         public override string Change(string kind, string why, string from, string to) =>
             kind == "down" ? "Lost the connection" :
+            why == "chosen" ? "Moved to " + to + ", your choice" :
             why == "first" ? "Connected through " + to :
             why == "faster" ? "Moved to " + to + ", it was faster" :
             why == "slow" ? from + " became slow, moved to " + to :
@@ -169,13 +191,29 @@ namespace Maple
             ReportHint = "در گزارش فقط وضعیت مسیرها و خطاهای فنی هست. اسم سایت‌ها و آدرس‌ها در آن نیست.";
             ReportNote = "مثلاً: اینستاگرام باز نمی‌شود"; Send = "فرستادن گزارش"; Sending = "در حال فرستادن گزارش"; Sent = "گزارش فرستاده شد";
             NotSent = "گزارش فرستاده نشد. وقتی وصل شدید دوباره امتحان کنید.";
-            Paths = "مسیرها"; PathsHint = "برنامه خودش این‌ها را می‌سنجد و هر وقت لازم باشد به مسیر سریع‌تر می‌رود.";
+            Paths = "مسیرها"; PathsHint = "در حالت خودکار، برنامه خودش به سریع‌ترین مسیر می‌رود. وقتی وصل هستید، می‌توانید یکی را هم دستی انتخاب کنید.";
             InUse = "در حال استفاده"; Blocked = "بسته"; Slow = "کُند"; Untested = "سنجیده نشده"; TestAgain = "دوباره بسنج"; Changes = "تغییرهای اخیر";
+            Servers = "سرورها";
+            Server = "سرور";
+            ServersHint = "می‌توانید چند سرور داشته باشید. روی هر کدام بزنید از همان استفاده می‌شود. Maple هیچ‌وقت خودش سرور را عوض نمی‌کند.";
+            OwnServer = "اشتراک Maple شما";
+            ForeignServer = "سرور شخص دیگر";
+            ForeignWarning = "صاحب هر سرور می‌تواند ببیند چه سایت‌هایی را باز می‌کنید. فقط از سرور کسی استفاده کنید که به او اعتماد دارید.";
+            AddServer = "اضافه کردن سرور";
+            AddHint = "لینک یا بارکد سرور دیگری را وارد کنید: vless، vmess، trojan، ss، hysteria2، tuic یا یک لینک دیگر Maple. سرورهای فعلی شما می‌مانند.";
+            Remove = "حذف";
+            PathsOff = "اول وصل شوید. بعد مسیرها را می‌بینید و می‌توانید یکی را انتخاب کنید.";
+            AutomaticPath = "همیشه سریع‌ترین مسیر";
+            Trying = "در حال امتحان";
+            ByHand = "انتخاب شما";
+            ChosenAway = "مسیری که انتخاب کرده‌اید الان جواب نمی‌دهد. تا وقتی دوباره کار کند، از مسیر دیگری استفاده می‌شود.";
+            ExitPinned = "الان یک مسیر را دستی انتخاب کرده‌اید. با انتخاب کشور، آن کنار گذاشته می‌شود.";
+            RemoveSure = "حذف شود؟";
             Settings = "تنظیمات"; Language = "زبان"; Exit = "کشور خروجی"; ExitHint = "سایت‌ها شما را در این کشور می‌بینند."; Automatic = "خودکار";
             StartWithWindows = "روشن شدن با ویندوز"; StartWithWindowsHint = "وقتی وارد ویندوز می‌شوید، خودش وصل می‌شود.";
             LocalSkip = "سایت‌های ایرانی بدون VPN"; LocalSkipHint = "بانک‌ها و فروشگاه‌های ایرانی معمولاً با آدرس خارجی باز نمی‌شوند.";
             Subscription = "اشتراک"; Foreign = "سرور شخص دیگری است. صاحب آن می‌تواند ببیند چه سایت‌هایی را باز می‌کنید."; ForeignReport = "گزارش را فقط برای اشتراک خود Maple می‌شود فرستاد، نه برای سرور شخص دیگر.";
-            ChangeLink = "عوض کردن لینک"; Version = "نسخه"; CheckUpdate = "بررسی نسخهٔ جدید";
+            Version = "نسخه"; CheckUpdate = "بررسی نسخهٔ جدید";
             UpToDate = "آخرین نسخه را دارید"; NoAnswer = "سرور جواب نداد";
             Source = "کد باز"; SourceHint = "نرم‌افزار آزاد با مجوز GPLv3. موتور sing-box در آن است."; Designed = "طراحی و توسعه: Davood";
             Back = "بازگشت"; Minimize = "کوچک کردن"; CloseWindow = "بستن";
@@ -209,10 +247,12 @@ namespace Maple
         public override string Updating(string percent) => "در حال دانلود، " + percent + "٪";
         public override string NearlyUsed(string left) => left + " از حجم شما مانده است";
         public override string EndsSoon(string date) => "اشتراک شما " + date + " تمام می‌شود";
+        public override string ServersCount(string n) => n + " سرور";
         public override string Fastest(string speed) => "سرعت تا " + speed;
 
         public override string Change(string kind, string why, string from, string to) =>
             kind == "down" ? "اتصال قطع شد" :
+            why == "chosen" ? "به انتخاب شما به " + to + " رفت" :
             why == "first" ? "با " + to + " وصل شد" :
             why == "faster" ? "به " + to + " رفت، چون سریع‌تر بود" :
             why == "slow" ? from + " کُند شده بود، به " + to + " رفت" :

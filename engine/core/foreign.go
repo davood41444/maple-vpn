@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -105,7 +104,8 @@ func foreignProfile(text string) (*Profile, error) {
 			"rules": []any{m{"action": "sniff"}, m{"protocol": "dns", "action": "hijack-dns"}, m{"protocol": "quic", "action": "reject"},
 				m{"ip_is_private": true, "outbound": "direct"}}},
 	})
-	return &Profile{V: 1, Name: name, Foreign: true, Sites: map[string]map[string]string{foreign: site}, Local: localSites,
+	host, _ := outs[0].(m)["server"].(string)
+	return &Profile{V: 1, Name: name, Host: host, Foreign: true, Sites: map[string]map[string]string{foreign: site}, Local: localSites,
 		Config: config, Fetched: time.Now().Unix()}, err
 }
 
@@ -113,14 +113,10 @@ func storeForeign(dir, text string) (p *Profile, changed bool, err error) {
 	if p, err = foreignProfile(text); err != nil {
 		return nil, false, errors.New("link")
 	}
-	old, _ := LoadProfile(dir)
+	old := lastOf(dir, text)
 	p.Config = compact(p.Config)
 	changed = old == nil || string(old.Config) != string(p.Config)
-	b, err := json.Marshal(p)
-	if err == nil {
-		err = writeFile(filepath.Join(dir, profileName), b)
-	}
-	return p, changed, err
+	return p, changed && isCurrent(dir, text), store(dir, text, p)
 }
 
 type m = map[string]any

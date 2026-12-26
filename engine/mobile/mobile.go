@@ -95,8 +95,25 @@ func Profile() (result string) {
 	return
 }
 
-// Start connects with the stored profile.
-func Start(platform Platform, prefer string, localSkip bool) (err error) {
+// Open makes another server the one that is used and returns its profile as JSON. cached: what is stored of it will do.
+func Open(link string, cached bool) (result string, err error) {
+	onGo(func() {
+		var p *core.Profile
+		if p, err = core.Open(dir, link, cached); err != nil {
+			return
+		}
+		p.Config = nil
+		b, _ := json.Marshal(p)
+		result = string(b)
+	})
+	return
+}
+
+// Forget removes what is stored of a server.
+func Forget(link string) { onGo(func() { core.Forget(dir, link) }) }
+
+// Start connects with the stored profile, which is the one of link.
+func Start(platform Platform, link, prefer string, localSkip bool) (err error) {
 	onGo(func() {
 		var config string
 		if config, err = core.BuildConfig(dir, core.Choices{Prefer: prefer, LocalSkip: localSkip}); err != nil {
@@ -116,6 +133,7 @@ func Start(platform Platform, prefer string, localSkip bool) (err error) {
 			return
 		}
 		core.OnChange(platform.Changed)
+		core.Here(dir, link)
 	})
 	return
 }
@@ -125,6 +143,7 @@ func Stop() {
 		core.OnChange(nil)
 		core.Stop()
 		core.Protect = nil
+		core.Gone()
 	})
 }
 
