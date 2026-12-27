@@ -132,6 +132,7 @@ func here(ctx context.Context, dir, base, id string, told chan struct{}) {
 			if first {
 				first = false
 				close(told)
+				ticker.Reset(3 * hereLook) // from now on only changes matter
 			}
 		}
 	}

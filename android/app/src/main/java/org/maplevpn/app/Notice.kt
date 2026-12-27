@@ -16,15 +16,45 @@ import androidx.core.content.getSystemService
 /** The permanent notification of the VPN. It changes when the path changes, not every second, to save the battery. */
 object Notice {
     const val ID = 1
+    const val UPDATE = "org.maplevpn.app.UPDATE"
+    private const val NEWS_ID = 2
     private const val CHANNEL = "vpn"
+    private const val NEWS = "updates"
     private var shown = ""
 
     fun channel(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val channel = NotificationChannel(CHANNEL, words().notificationName, NotificationManager.IMPORTANCE_LOW)
         channel.setShowBadge(false)
-        context.getSystemService<NotificationManager>()!!.createNotificationChannel(channel)
+        val news = NotificationChannel(NEWS, words().updates, NotificationManager.IMPORTANCE_DEFAULT)
+        news.setShowBadge(true)
+        context.getSystemService<NotificationManager>()!!.createNotificationChannels(listOf(channel, news))
     }
+
+    /** A new version is there. A tap opens the app and installs it. */
+    fun update(context: Context, version: String) {
+        if (silent(context)) return
+        val w = words()
+        val go = PendingIntent.getActivity(
+            context, 4, Intent(context, MainActivity::class.java).setAction(UPDATE).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notice = NotificationCompat.Builder(context, NEWS)
+            .setSmallIcon(R.drawable.ic_leaf)
+            .setColor(0xFF0C7C74.toInt())
+            .setContentTitle(w.updateReady(w.release(version)))
+            .setContentText(if (Updates.loaded.value) w.updateLoaded else null)
+            .setContentIntent(go)
+            .setAutoCancel(true)
+            .addAction(0, w.updateNow, go)
+            .build()
+        context.getSystemService<NotificationManager>()!!.notify(NEWS_ID, notice)
+    }
+
+    fun updated(context: Context) = context.getSystemService<NotificationManager>()!!.cancel(NEWS_ID)
+
+    private fun silent(context: Context) =
+        Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
 
     fun open(context: Context): PendingIntent = PendingIntent.getActivity(
         context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -42,7 +72,7 @@ object Notice {
             .setSmallIcon(R.drawable.ic_leaf)
             .setColor(0xFF0C7C74.toInt())
             .setContentTitle(w.title(status))
-            .setContentText(if (status.phase == Phase.On) w.through(Subscription.siteName(status.site)) else null)
+            .setContentText(if (status.phase == Phase.On && status.text) w.textMode else if (status.phase == Phase.On) w.through(Subscription.siteName(status.site)) else null)
             .setContentIntent(open(context))
             .setOngoing(true)
             .setShowWhen(false)
@@ -56,9 +86,9 @@ object Notice {
 
     fun show(context: Context, status: Status) {
         if (key(status) == shown || status.phase == Phase.Off) return
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (silent(context)) return
         context.getSystemService<NotificationManager>()!!.notify(ID, build(context, status))
     }
 
-    private fun key(status: Status) = "${status.phase} ${status.site} ${status.offline} ${Store.language}"
+    private fun key(status: Status) = "${status.phase} ${status.text} ${status.site} ${status.offline} ${Store.language}"
 }

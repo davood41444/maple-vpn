@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -18,12 +17,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,7 +43,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -57,15 +60,18 @@ import org.maplevpn.app.Subscription
 import org.maplevpn.app.Updates
 import org.maplevpn.app.Vpn
 
+/** What the row of buttons at the bottom does. Null = this user does not have it. */
+class Doors(val paths: () -> Unit, val text: (() -> Unit)?, val telegram: (() -> Unit)?, val report: () -> Unit)
+
 @Composable
 fun Home(
     status: Status, problem: String, strip: @Composable (Mood) -> Unit,
-    onToggle: () -> Unit, onPaths: () -> Unit, onReport: () -> Unit, onSettings: () -> Unit, onUpdate: () -> Unit,
+    onToggle: () -> Unit, doors: Doors, onSettings: () -> Unit, onUpdate: () -> Unit,
 ) {
     val w = LocalWords.current
     val mood = moodOf(status.phase)
     val rate = rates(status)
-    BoxWithConstraints(Modifier.fillMaxSize().background(mood.ground).safeDrawingPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().ground(mood).safeDrawingPadding()) {
         val wide = maxWidth > maxHeight && maxWidth > 560.dp
         val action = when (status.phase) {
             Phase.Off -> w.connect
@@ -79,7 +85,7 @@ fun Home(
             Row(Modifier.fillMaxSize().padding(horizontal = 26.dp), Arrangement.spacedBy(28.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 14.dp), Alignment.Center) { leaf(Modifier.fillMaxHeight()) }
-                    Power(action, status.phase, mood, Modifier, onToggle)
+                    Power(action, status.phase, mood, onToggle)
                     Spacer(Modifier.height(18.dp))
                 }
                 Column(Modifier.weight(1.1f).fillMaxHeight()) {
@@ -89,28 +95,28 @@ fun Home(
                         Words(status, problem, mood)
                         Figures(status, rate, mood)
                     }
-                    Actions(mood, onPaths, onReport)
+                    Dock(status, mood, doors)
                 }
             }
         } else {
             // without room for a large leaf, on a small phone or with large letters, the page scrolls
-            val short = maxHeight < (250 + 350 * LocalDensity.current.fontScale).dp
+            val short = maxHeight < (270 + 350 * LocalDensity.current.fontScale).dp
             Column(
-                Modifier.widthIn(max = 620.dp).align(Alignment.TopCenter).fillMaxSize().padding(horizontal = 26.dp)
+                Modifier.widthIn(max = 620.dp).align(Alignment.TopCenter).fillMaxSize().padding(horizontal = 20.dp)
                     .then(if (short) Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight) else Modifier),
             ) {
                 Bar(mood, onSettings, onUpdate)
                 strip(mood)
                 if (short) Spacer(Modifier.weight(1f))
-                Box((if (short) Modifier.height(170.dp) else Modifier.weight(1f)).fillMaxWidth(), Alignment.Center) {
-                    leaf(Modifier.widthIn(max = 400.dp).padding(vertical = 10.dp))
+                Box((if (short) Modifier.height(180.dp) else Modifier.weight(1f)).fillMaxWidth(), Alignment.Center) {
+                    leaf(Modifier.widthIn(max = 330.dp).padding(vertical = 8.dp))
                 }
                 if (short) Spacer(Modifier.weight(1f))
                 Words(status, problem, mood)
                 Figures(status, rate, mood)
-                Power(action, status.phase, mood, Modifier.heightIn(min = 58.dp), onToggle)
+                Power(action, status.phase, mood, onToggle)
                 Spacer(Modifier.height(12.dp))
-                Actions(mood, onPaths, onReport)
+                Dock(status, mood, doors)
             }
         }
     }
@@ -161,34 +167,42 @@ private fun Version(mood: Mood, onUpdate: () -> Unit) {
     }
 }
 
+/** After half a minute without a path the app says so, instead of promising forever. */
 @Composable
-private fun Words(status: Status, problem: String, mood: Mood) {
-    val w = LocalWords.current
-    // After half a minute without a path say so, instead of promising forever.
+fun isStuck(status: Status): Boolean {
     var stuck by remember { mutableStateOf(false) }
     val looking = status.phase == Phase.Starting || status.phase == Phase.Searching
-    LaunchedEffect(looking, status.offline) {
+    LaunchedEffect(looking, status.offline, status.text) {
         stuck = false
         if (looking && !status.offline) {
             delay(30_000)
             stuck = true
         }
     }
+    return stuck
+}
+
+@Composable
+private fun Words(status: Status, problem: String, mood: Mood) {
+    val w = LocalWords.current
+    val stuck = isStuck(status)
     val hint = when {
         status.phase == Phase.Off -> if (problem.isEmpty()) w.offHint else w.problem(problem)
+        status.phase == Phase.On && status.text -> w.textMode
         status.phase == Phase.On -> listOfNotNull(
             w.through(Subscription.siteName(status.site)), if (status.ping > 0) w.ping(status.ping) else null,
             if (Store.pin == "path:" + status.path.substringBefore('~')) w.byHand else null,
         ).joinToString(" · ")
         status.offline -> w.offlineHint
         problem in Vpn.refused -> w.problem(problem)
+        status.text -> if (stuck) w.textStuck else w.textStarting
         stuck -> w.stuckHint
         status.phase == Phase.Starting -> w.startingHint
         else -> w.searchingHint
     }
-    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-        Say(if (stuck) w.stuck else w.title(status), Type.state, mood.text)
-        Say(hint, Type.body, mood.soft, Modifier.heightIn(min = 52.dp))
+    Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Say(if (stuck) w.stuck else w.title(status), Type.state.copy(textAlign = TextAlign.Center), mood.text)
+        Say(hint, Type.body.copy(textAlign = TextAlign.Center), mood.soft, Modifier.padding(top = 2.dp).heightIn(min = 52.dp))
     }
 }
 
@@ -196,8 +210,11 @@ private fun Words(status: Status, problem: String, mood: Mood) {
 private fun Figures(status: Status, rate: Rates, mood: Mood) {
     val w = LocalWords.current
     // the place stays reserved, so that nothing jumps when the connection is there
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 18.dp).heightIn(min = 50.dp), Arrangement.spacedBy(12.dp)) {
-        if (status.phase != Phase.On) return@Row
+    if (status.phase != Phase.On) {
+        Spacer(Modifier.height(if (status.phase == Phase.Off) 24.dp else 96.dp))
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp).clip(Plate).background(mood.plate).padding(horizontal = 18.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
         Figure(w.download, w.speed(rate.down), mood, Modifier.weight(1.2f))
         Figure(w.upload, w.speed(rate.up), mood, Modifier.weight(1.2f))
         Figure(w.duration, w.time(status.time - status.started), mood, Modifier.weight(1f))
@@ -213,21 +230,32 @@ private fun Figure(label: String, value: String, mood: Mood, modifier: Modifier)
 
 /** Does the same as the leaf, for everybody who does not guess that the leaf is a button. */
 @Composable
-private fun Power(action: String, phase: Phase, mood: Mood, modifier: Modifier, onToggle: () -> Unit) {
+private fun Power(action: String, phase: Phase, mood: Mood, onToggle: () -> Unit) {
     // it only stands out when there is something to do
     val call by animateFloatAsState(if (phase == Phase.Off) 1f else 0f, tween(650), label = "call")
-    Button(action, lerp(mood.plate, Teal, call), lerp(mood.text, Color.White, call), modifier.fillMaxWidth(), Lines.power, onClick = onToggle)
+    Button(action, lerp(mood.plate, Teal, call), lerp(mood.text, Color.White, call), Modifier.fillMaxWidth().heightIn(min = 60.dp), Lines.power, onClick = onToggle)
+}
+
+/** Everything else is one tap away: the paths, the two ways for bad days, and help. */
+@Composable
+private fun Dock(status: Status, mood: Mood, doors: Doors) {
+    val w = LocalWords.current
+    Row(Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(Plate).background(mood.plate).padding(6.dp), Arrangement.spacedBy(2.dp)) {
+        Door(Lines.paths, w.paths, mood, false, Modifier.weight(1f), doors.paths)
+        doors.text?.let { Door(Lines.message, w.textMode, mood, status.text, Modifier.weight(1f), it) }
+        doors.telegram?.let { Door(Lines.plane, w.telegramOnlyMode, mood, false, Modifier.weight(1f), it) }
+        Door(Lines.report, w.report, mood, false, Modifier.weight(1f), doors.report)
+    }
 }
 
 @Composable
-private fun Actions(mood: Mood, onPaths: () -> Unit, onReport: () -> Unit) {
-    val w = LocalWords.current
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) {
-        // the single word gets the width that it needs, the two words can be on two lines
-        Button(w.paths, mood.plate, mood.text, Modifier.widthIn(min = 128.dp).fillMaxHeight(), Lines.paths, onClick = onPaths)
-        Button(w.report, mood.plate, mood.text, Modifier.weight(1f).fillMaxHeight(), Lines.report, onClick = onReport)
-    }
-    Spacer(Modifier.height(18.dp))
+private fun Door(icon: ImageVector, name: String, mood: Mood, on: Boolean, modifier: Modifier, onClick: () -> Unit) = Column(
+    modifier.clip(RoundedCornerShape(20.dp)).background(if (on) mood.text.copy(alpha = .14f) else Color.Transparent)
+        .clickable(role = Role.Button, onClick = onClick).heightIn(min = 78.dp).padding(horizontal = 4.dp, vertical = 10.dp),
+    Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
+) {
+    Icon(icon, null, Modifier.size(23.dp), mood.text)
+    BasicText(name, style = Type.label.copy(color = mood.text), maxLines = 2, autoSize = TextAutoSize.StepBased(9.sp, Type.label.fontSize, .5.sp))
 }
 
 data class Rates(val down: Long, val up: Long)

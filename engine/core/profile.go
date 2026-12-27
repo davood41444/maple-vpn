@@ -27,13 +27,21 @@ type Profile struct {
 	Local   []string                     `json:"local"` // names that work better without the VPN: Iranian sites
 	Notice  map[string]string            `json:"notice"`
 	Update  string                       `json:"update"`
-	Foreign bool                         `json:"foreign,omitempty"` // the servers of somebody else, see foreign.go
-	Config  json.RawMessage              `json:"config,omitempty"`
-	Fetched int64                        `json:"fetched"`
-	Host    string                       `json:"host,omitempty"` // of somebody else's server, for those without a name
+	// Telegram is a link that gives Telegram a way of its own, for when no path is open. Not for everybody.
+	Telegram string `json:"telegram,omitempty"`
+	// Text is the emergency mode, not for everybody. The windows only hear whether there is one: HasText.
+	Text    *TextWay        `json:"text,omitempty"`
+	HasText bool            `json:"has_text,omitempty"`
+	Foreign bool            `json:"foreign,omitempty"` // the servers of somebody else, see foreign.go
+	Config  json.RawMessage `json:"config,omitempty"`
+	Fetched int64           `json:"fetched"`
+	Host    string          `json:"host,omitempty"` // of somebody else's server, for those without a name
 }
 
 const profileName = "profile.json"
+
+// telegramLink is the only kind of link that the app hands to another program.
+var telegramLink = regexp.MustCompile(`^tg://webproxy\?server=[a-z0-9-]+(\.[a-z0-9-]+)+&secret=(dd)?[0-9a-f]{32}$`)
 
 func LoadProfile(dir string) (*Profile, error) {
 	b, err := os.ReadFile(filepath.Join(dir, profileName))
@@ -102,14 +110,35 @@ func Fetch(dir, base string, direct bool) (p *Profile, changed bool, err error) 
 		}
 		return nil, false, errors.New("network")
 	}
-	p = &Profile{}
-	if err = json.Unmarshal(body, p); err != nil || len(p.Config) == 0 {
-		return nil, false, errors.New("server")
+	if p, err = accept(body); err != nil {
+		return nil, false, err
 	}
-	p.Fetched = time.Now().Unix()
-	changed = old == nil || string(old.Config) != string(compact(p.Config))
-	p.Config = compact(p.Config)
+	changed = old == nil || string(old.Config) != string(p.Config)
 	return p, changed && isCurrent(dir, base), store(dir, base, p)
+}
+
+// accept reads the answer of a panel.
+func accept(body []byte) (*Profile, error) {
+	p := &Profile{}
+	if err := json.Unmarshal(body, p); err != nil || len(p.Config) == 0 {
+		return nil, errors.New("server")
+	}
+	if !telegramLink.MatchString(p.Telegram) {
+		p.Telegram = ""
+	}
+	if !p.Text.valid() {
+		p.Text = nil
+	}
+	p.HasText = p.Text != nil
+	p.Config, p.Fetched = compact(p.Config), time.Now().Unix()
+	return p, nil
+}
+
+// Public is what the window or the screen may know: everything but the access to the servers.
+func (p *Profile) Public() *Profile {
+	q := *p
+	q.Config, q.Text = nil, nil
+	return &q
 }
 
 func compact(raw json.RawMessage) json.RawMessage {
@@ -135,6 +164,7 @@ func writeFile(name string, b []byte) error {
 type Choices struct {
 	Prefer    string // a site or path to favour, "" = automatic
 	LocalSkip bool   // Profile.Local goes around the VPN
+	Text      bool   // the emergency mode, see TextWay
 }
 
 // BuildConfig adds what only this device knows to the configuration of the profile.
@@ -152,7 +182,11 @@ func BuildConfig(dir string, choices Choices) (string, error) {
 	if prefer == "" {
 		prefer = p.Prefer
 	}
-	if choices.LocalSkip && len(p.Local) > 0 {
+	if choices.Text {
+		if err = textConfig(c, p.Text); err != nil {
+			return "", err
+		}
+	} else if choices.LocalSkip && len(p.Local) > 0 {
 		skipLocal(c, p.Local)
 	}
 	c["log"] = map[string]any{"level": "warn", "output": filepath.Join(dir, logName), "timestamp": true}

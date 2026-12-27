@@ -32,6 +32,7 @@
     <AssemblyMetadata Include="Source" Value="$(MapleSource)" />
     <Resource Include="fonts\*.ttf" />
     <Resource Include="maple.ico" />
+    <EmbeddedResource Include="..\..\words\*.json" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="tray-*.ico" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

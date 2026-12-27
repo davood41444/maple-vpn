@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -47,13 +48,21 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
 
 @Composable
 fun Say(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE) =
     BasicText(text, modifier, style.copy(color = color), overflow = TextOverflow.Ellipsis, maxLines = lines)
 
-/** Rounded like the soft side of a leaf, tight at one corner like its stem. */
-private val Plate = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
+val Plate = RoundedCornerShape(26.dp)
+
+fun Modifier.ground(mood: Mood) = background(Brush.verticalGradient(listOf(mood.ground, mood.deep)))
+
+/** Lines that belong together, on one plate. */
+@Composable
+fun Card(mood: Mood, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Column(modifier.fillMaxWidth().padding(bottom = 12.dp).clip(Plate).background(mood.plate).padding(horizontal = 18.dp, vertical = 8.dp), content = content)
 
 @Composable
 fun Button(
@@ -104,8 +113,8 @@ fun Link(text: String, color: Color, onClick: () -> Unit) = Box(
 @Composable
 fun Page(title: String, mood: Mood, onBack: (() -> Unit)?, scroll: Boolean = true, bottom: Dp = 28.dp, content: @Composable ColumnScope.() -> Unit) {
     val w = LocalWords.current
-    Box(Modifier.fillMaxSize().background(mood.ground).safeDrawingPadding().imePadding(), Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 620.dp).fillMaxSize().padding(horizontal = 22.dp)) {
+    Box(Modifier.fillMaxSize().ground(mood).safeDrawingPadding().imePadding(), Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 620.dp).fillMaxSize().padding(horizontal = 18.dp)) {
             // the arrow lines up with the text below it, its touch area reaches over the edge
             Row(Modifier.fillMaxWidth().offset(x = if (onBack == null) 0.dp else (-13).dp).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null) IconButton(Lines.back, w.back, mood.text, onClick = onBack)
@@ -159,24 +168,26 @@ fun Toggle(checked: Boolean, mood: Mood) = Switch(
     ),
 )
 
-/** A few choices side by side, one of them chosen. */
+/** A few choices side by side, one of them chosen. More than three go on several lines. */
 @Composable
-fun Choice(options: List<Pair<String, String>>, chosen: String, mood: Mood, onChoose: (String) -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(Plate).background(mood.plate).padding(4.dp).selectableGroup(),
+fun Choice(options: List<Pair<String, String>>, chosen: String, mood: Mood, modifier: Modifier = Modifier, onChoose: (String) -> Unit) = Column(
+    modifier.fillMaxWidth().clip(Plate).background(mood.sunk).padding(4.dp).selectableGroup(),
     Arrangement.spacedBy(4.dp),
 ) {
-    for ((key, text) in options) {
-        val on = key == chosen
-        Box(
-            Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 4.dp))
-                .background(if (on) Teal else Color.Transparent)
-                .selectable(on, role = Role.RadioButton) { onChoose(key) }
-                .heightIn(min = 46.dp)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            Alignment.Center,
-        ) { Say(text, Type.strong, if (on) Color.White else mood.text, lines = 1) }
+    for (line in options.chunked(3)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+        for ((key, text) in line) {
+            val on = key == chosen
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(if (on) Teal else Color.Transparent)
+                    .selectable(on, role = Role.RadioButton) { onChoose(key) }
+                    .heightIn(min = 46.dp)
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                Alignment.Center,
+            ) { BasicText(text, style = Type.strong.copy(color = if (on) Color.White else mood.text), maxLines = 1, autoSize = TextAutoSize.StepBased(10.sp, Type.strong.fontSize, .5.sp)) }
+        }
     }
 }
 

@@ -59,8 +59,8 @@ namespace Maple
         string updateState = ""; // "", a percentage, "installing" or an error code
 
         // the screen
-        enum Page { Home, Link, Scan, Paths, Settings, Report, Servers }
-        Page page, above = Page.Settings; // above: the page from which the servers were opened
+        enum Page { Home, Link, Scan, Paths, Settings, Report, Servers, Telegram }
+        Page page, above = Page.Settings; // above: the page from which the servers or Telegram were opened
         readonly Grid root = new Grid();
         readonly Water water;
         readonly Leaf leaf;
@@ -84,12 +84,11 @@ namespace Maple
             WindowStyle = WindowStyle.None;
             WindowChrome.SetWindowChrome(this, new WindowChrome { CaptionHeight = 46, ResizeBorderThickness = new Thickness(0), GlassFrameThickness = new Thickness(0, 0, 0, 1), CornerRadius = new CornerRadius(0) });
             Icon = BitmapFrame.Create(new Uri("pack://application:,,,/maple.ico"));
-            FontFamily = Look.Font;
             UseLayoutRounding = true;
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
             look = new Look(Resources);
             Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Theme.xaml") });
-            SetResourceReference(BackgroundProperty, "Ground");
+            Background = look.Back;
             SetResourceReference(ForegroundProperty, "Text");
             water = new Water(look) { VerticalAlignment = VerticalAlignment.Bottom };
             leaf = new Leaf(look);
@@ -132,8 +131,9 @@ namespace Maple
 
         void Start()
         {
+            if (store.Text && !account.Flag("has_text")) { store.Text = false; store.Save(); } // another link, or the panel has taken it away
             if (testProxy > 0) UseProxy();
-            engine.Send(new { cmd = "start", dir = Folder, link = store.Link, prefer = Prefer, local = store.LocalSkip });
+            engine.Send(new { cmd = "start", dir = Folder, link = store.Link, prefer = Prefer, local = store.LocalSkip, text = store.Text });
         }
 
         string Prefer => store.Pin != "" ? store.Pin : store.Prefer != "" ? store.Prefer : account.Text("prefer");
@@ -148,8 +148,21 @@ namespace Maple
         public void Disconnect()
         {
             wanted = false;
+            if (store.Text) { store.Text = false; store.Save(); }
             engine.Tell(new { cmd = "stop" });
             SetPhase(Phase.Off);
+        }
+
+        /// <summary>Switches the emergency mode on or off, and connects.</summary>
+        void SetText(bool on)
+        {
+            store.Text = on;
+            store.Save();
+            Go(Page.Home);
+            if (phase == Phase.Off) { if (on) Connect(); return; }
+            searchingSince = DateTime.UtcNow;
+            SetPhase(Phase.Starting);
+            Restart();
         }
 
         void Fail(string code)
@@ -221,15 +234,19 @@ namespace Maple
                     if (ok && offer == null) { store.UpdateChecked = Now; store.Save(); } // an offer is not stored: it has to come back after a restart
                     checkState = !ok ? "failed" : "newest";
                     updateState = "";
+                    if (offer != null) Prepare();
                     if (checking && offer != null && page == Page.Settings) Go(Page.Home);
                     checking = false;
                     Redraw();
                     break;
                 case "progress":
+                    if (quiet) break;
                     updateState = o.Text("percent");
                     Redraw();
                     break;
                 case "downloaded":
+                    if (ok) loaded = true;
+                    if (quiet) { quiet = false; Redraw(); break; }
                     if (ok) InstallUpdate(o.Text("path"));
                     else { updateState = "download"; Redraw(); }
                     break;
@@ -333,6 +350,7 @@ namespace Maple
             scanned("", error, "camera");
             if (reportState == "sending") reportState = "failed";
             if (checking) (checking, checkState) = (false, "failed");
+            quiet = false;
             if (updateState != "") updateState = "download";
             if (wanted) Fail(error); else Redraw();
         }
@@ -378,6 +396,7 @@ namespace Maple
                 looked = now;
                 engine.Send(new { cmd = "check", dir = Folder });
             }
+            if (store.Text && wanted) return; // on such a day nobody would answer
             if (store.Link == "" || (now - asked).TotalSeconds < 60) return;
             // Keeps the profile fresh. While no path works the servers may have moved: ask the panel around the VPN.
             bool lost = wanted && phase != Phase.On && !offline && (now - searchingSince).TotalSeconds > 8;
@@ -396,10 +415,28 @@ namespace Maple
 
         // ------------------------------------------------------------------------------------------ updates
 
+        bool quiet, loaded; // the new version is being fetched in advance; it is here
+
+        /// <summary>Fetches the new version before the user asks for it, so that one click is enough.</summary>
+        void Prepare()
+        {
+            string version = offer.Text("version");
+            if (!loaded && !quiet)
+            {
+                quiet = true;
+                engine.Send(new { cmd = "download", dir = Folder });
+            }
+            if (IsVisible || store.ToldUpdate == version) return;
+            store.ToldUpdate = version;
+            store.Save();
+            tray.ShowBalloonTip(8000, "Maple VPN", w.UpdateReady(w.Release(version)), Forms.ToolTipIcon.None);
+        }
+
         void Update()
         {
             updateState = "0";
             Redraw();
+            if (quiet) { quiet = false; return; } // it is on its way already
             engine.Send(new { cmd = "download", dir = Folder });
         }
 
@@ -509,13 +546,14 @@ namespace Maple
             AutomationProperties.SetName(version, ready ? w.UpdateNow : w.Version + " " + w.Release(Program.Version));
         }
 
-        string StateText => phase == Phase.Off ? w.Off : phase == Phase.On ? w.On : offline ? w.Offline : phase == Phase.Starting ? w.Starting : w.Searching;
+        string StateText => phase == Phase.Off ? w.Off : phase == Phase.On ? store.Text ? w.TextTitle : w.On : offline ? w.Offline : phase == Phase.Starting ? w.Starting : w.Searching;
 
         // ------------------------------------------------------------------------------------------ the screen
 
         /// <summary>Everything that stays while the pages change. Runs again when the language changes.</summary>
         void Build()
         {
+            FontFamily = Look.Font(store.Language);
             Tray();
             root.Children.Clear();
             root.RowDefinitions.Clear();
@@ -527,10 +565,11 @@ namespace Maple
 
             // the bar on top stays where Windows has it, in both languages
             var bar = new DockPanel { FlowDirection = FlowDirection.LeftToRight };
-            foreach (var (icon, text, click) in new (string, string, Action)[] { ("close", w.CloseWindow, Close), ("minimize", w.Minimize, () => WindowState = WindowState.Minimized) })
+            foreach (var (icon, text, click) in new (string, string, Action)[] { ("close", w.CloseWindow, Close), ("minimize", w.Minimize, () => WindowState = WindowState.Minimized), ("settings", w.Settings, () => { if (store.Link != "" && page != Page.Settings) Go(Page.Settings); }) })
             {
                 var b = Ui.Button(this, null, click, "CaptionButton", icon);
                 AutomationProperties.SetName(b, text);
+                if (icon == "settings") (b.ToolTip, b.Focusable) = (text, true); // the other two are known, and have keys of their own
                 WindowChrome.SetIsHitTestVisibleInChrome(b, true);
                 DockPanel.SetDock(b, Dock.Right);
                 bar.Children.Add(b);
@@ -555,7 +594,7 @@ namespace Maple
 
             if (leafButton != null) leafButton.Content = null;
             var leafPlace = new Border();
-            leafButton = new Button { Style = (Style)FindResource("LeafButton"), Content = leaf, Width = 340, Height = 340, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(30, 14, 10, 0), RenderTransformOrigin = new Point(.5, .5), RenderTransform = new ScaleTransform() };
+            leafButton = new Button { Style = (Style)FindResource("LeafButton"), Content = leaf, Width = 336, Height = 336, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(34, 22, 10, 0), RenderTransformOrigin = new Point(.5, .5), RenderTransform = new ScaleTransform() };
             leafPlace.RenderTransform = water.Lift;
             leafButton.Click += (s, e) => { if (store.Link != "") { if (page != Page.Home) Go(Page.Home); Toggle(); } };
             leafButton.PreviewMouseDown += (s, e) => Press(.965);
@@ -608,6 +647,7 @@ namespace Maple
                 case Page.Paths: content = PathsPage(); break;
                 case Page.Servers: content = ServersPage(); break;
                 case Page.Settings: content = SettingsPage(); break;
+                case Page.Telegram: content = TelegramPage(); break;
                 case Page.Report: content = ReportPage(); break;
                 default: content = HomePage(); break;
             }
@@ -664,7 +704,7 @@ namespace Maple
             var state = Ui.Say("", 42, "black");
             state.LineHeight = 56;
             var hint = Ui.Say("", 16, "", "Soft").At(0, 4, 0, 0);
-            var strip = new Border { CornerRadius = new CornerRadius(17, 17, 17, 5), Padding = new Thickness(18, 12, 10, 10), Margin = new Thickness(0, 0, 0, 22) };
+            var strip = new Border { CornerRadius = new CornerRadius(22), Padding = new Thickness(18, 12, 10, 10), Margin = new Thickness(0, 0, 0, 16) };
             strip.SetResourceReference(Border.BackgroundProperty, "Plate");
             var label = Ui.Say("", 16.5, "bold", "");
             var power = Ui.Icon("power", 21);
@@ -674,69 +714,98 @@ namespace Maple
             var connect = Ui.Button(this, null, Toggle, "InkButton").At(0, 20, 0, 0);
             connect.Content = inside;
             connect.MinHeight = 56;
-            var buttons = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-            buttons.Children.Add(Ui.Button(this, w.Paths, () => Go(Page.Paths), icon: "paths").At(0, 0, 10));
-            buttons.Children.Add(Ui.Button(this, w.Report, () => Go(Page.Report), icon: "report").At(0, 0, 10));
-            var settings = Ui.Button(this, null, () => Go(Page.Settings), icon: "settings");
-            settings.ToolTip = w.Settings;
-            AutomationProperties.SetName(settings, w.Settings);
-            settings.Padding = new Thickness(14, 0, 14, 0);
-            buttons.Children.Add(settings);
+            var doors = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(6) };
+            var dock = new Border { Child = doors, CornerRadius = new CornerRadius(22) }.At(0, 12, 0, 0);
+            dock.SetResourceReference(Border.BackgroundProperty, "Plate");
+            string shownDoors = null;
 
             var column = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(30, 0, 44, 128) };
-            foreach (var e in new FrameworkElement[] { strip, state, hint, connect, buttons }) column.Children.Add(e);
+            foreach (var e in new FrameworkElement[] { strip, state, hint, connect, dock }) column.Children.Add(e);
             var place = new Border { Child = column, RenderTransform = water.Lift };
 
             string shownStrip = null;
             refresh = () =>
             {
-                bool looking = phase == Phase.Starting || phase == Phase.Searching;
-                bool stuck = looking && !offline && (DateTime.UtcNow - searchingSince).TotalSeconds > 30;
+                bool stuck = Stuck;
                 state.Text = stuck ? w.Stuck : StateText;
                 label.Text = phase == Phase.Off ? w.Connect : phase == Phase.On ? w.Disconnect : w.Cancel;
                 AutomationProperties.SetName(connect, label.Text);
                 connect.Style = (Style)FindResource(phase == Phase.Off ? "InkButton" : "PlateButton"); // it only calls for a click when there is something to do
                 hint.Text = phase == Phase.Off ? problem == "" ? w.OffHint : w.Problem(problem)
-                    : phase == Phase.On ? w.Through(SiteName(site)) + (ping > 0 ? " · " + w.Ping(ping) : "") + (paths.Any(p => p.Active && store.Pin == "path:" + p.Family) ? " · " + w.ByHand : "")
-                    : offline ? w.OfflineHint : Refused ? w.Problem(problem) : stuck ? w.StuckHint : phase == Phase.Starting ? w.StartingHint : w.SearchingHint;
+                    : phase == Phase.On && store.Text ? w.TextMode : phase == Phase.On ? w.Through(SiteName(site)) + (ping > 0 ? " · " + w.Ping(ping) : "") + (paths.Any(p => p.Active && store.Pin == "path:" + p.Family) ? " · " + w.ByHand : "")
+                    : offline ? w.OfflineHint : Refused ? w.Problem(problem) : store.Text ? stuck ? w.TextStuck : w.TextStarting : stuck ? w.StuckHint : phase == Phase.Starting ? w.StartingHint : w.SearchingHint;
                 var (text, action, click) = Strip();
                 strip.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
-                if (text == shownStrip) return;
-                shownStrip = text;
+                (state.FontSize, state.LineHeight) = text == null ? (42, 56) : (33, 46); // a long title has to leave room for the strip
+                connect.Margin = new Thickness(0, text == null ? 20 : 12, 0, 0);
+                bool messages = store.Text || account.Flag("has_text"), telegram = account.Text("telegram") != "";
+                if (messages + " " + telegram != shownDoors)
+                {
+                    shownDoors = messages + " " + telegram;
+                    doors.Children.Clear();
+                    doors.Children.Add(Ui.Door(this, w.Paths, "paths", () => Go(Page.Paths)));
+                    if (messages) doors.Children.Add(Ui.Door(this, w.TextMode, "message", () => { if (store.Text) SetText(false); else { askText = !askText; Redraw(); } }));
+                    if (telegram) doors.Children.Add(Ui.Door(this, w.TelegramOnlyMode, "plane", () => { above = Page.Home; Go(Page.Telegram); }));
+                    doors.Children.Add(Ui.Door(this, w.Report, "report", () => Go(Page.Report)));
+                }
+                if (text + other == shownStrip) return;
+                shownStrip = text + other;
                 var s = new StackPanel();
-                if (text != null) s.Children.Add(Ui.Say(text, 14.5));
+                if (text != null) s.Children.Add(new ScrollViewer { Style = (Style)FindResource("Page"), MaxHeight = 88, Content = Ui.Say(text, 14.5).At(0, 0, 14) }); // the news of a version may be long
                 if (action != null)
                 {
                     var b = Ui.Button(this, action, click, "LinkButton");
-                    b.HorizontalAlignment = HorizontalAlignment.Right;
-                    s.Children.Add(b);
+                    var links = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                    if (other != null) links.Children.Add(Ui.Button(this, other, otherClick, "LinkButton"));
+                    links.Children.Add(b);
+                    s.Children.Add(links);
                 }
                 strip.Child = s;
             };
             return new Border { Child = place }; // the outer one is moved when pages change
         }
 
+        /// <summary>After half a minute without a path the app says so, instead of promising forever.</summary>
+        bool Stuck => (phase == Phase.Starting || phase == Phase.Searching) && !offline && (DateTime.UtcNow - searchingSince).TotalSeconds > 30;
+
+        bool askText; // the user is about to change to the emergency mode
+        string other; // a second button of the strip
+        Action otherClick;
+
         /// <summary>The one thing the user should know now, the most important first.</summary>
         (string text, string action, Action click) Strip()
         {
             string Local(Dictionary<string, object> texts) => texts.Text(store.Language) != "" ? texts.Text(store.Language) : texts.Text("en");
+            other = null;
+            if (askText && !store.Text)
+            {
+                (other, otherClick) = (w.Cancel, () => { askText = false; Redraw(); });
+                return (w.TextOn, w.Connect, () => SetText(true));
+            }
             if (updateState == "installing") return (w.Installing, null, null);
             if (updateState == "download" || updateState == "install") return (w.Problem(updateState), w.UpdateNow, Update);
             if (updateState != "") return (w.Updating(w.Digits(updateState)), null, null);
+            string telegram = account.Text("telegram");
+            Action open = () => { above = Page.Home; Go(Page.Telegram); };
+            if (telegram != "" && Stuck && (store.Text || account.Flag("has_text"))) (other, otherClick) = (w.Telegram, open);
+            if (store.Text && phase != Phase.Off) return (w.TextOn, w.NormalMode, () => SetText(false));
+            if (account.Flag("has_text") && Stuck) return (w.TextNow, w.TextMode, () => SetText(true));
+            if (telegram != "" && Stuck) return (w.TelegramNow, w.Telegram, open); // an update would not arrive either
             if (offer != null)
             {
                 string notes = Local(offer.Object("notes"));
-                return (w.UpdateReady(w.Release(offer.Text("version"))) + (notes == "" ? "" : "\n" + notes), w.UpdateNow, Update);
+                return (w.UpdateReady(w.Release(offer.Text("version"))) + (notes == "" ? "" : "\n" + notes) + (loaded ? "\n" + w.UpdateLoaded : ""), w.UpdateNow, Update);
             }
             string notice = Local(account.Object("notice"));
             if (notice != "" && notice != store.SeenNotice) return (notice, w.GotIt, () => { store.SeenNotice = notice; store.Save(); Redraw(); });
             long quota = account.Number("quota"), used = account.Number("used"), expire = account.Number("expire");
             if (quota > 0 && quota - used < quota / 10) return (w.NearlyUsed(w.Size(Math.Max(0, quota - used))), null, null);
             if (expire > 0 && expire - Now < 5 * 86400) return (w.EndsSoon(w.Date(expire)), null, null);
+            if (telegram != "" && telegram != store.SeenTelegram) return (w.TelegramReady, w.SetUp, open);
             return (null, null, null);
         }
 
-        Page Back => page == Page.Scan ? Page.Link : page == Page.Link ? Page.Servers : page == Page.Servers ? above : Page.Home;
+        Page Back => page == Page.Scan ? Page.Link : page == Page.Link ? Page.Servers : page == Page.Servers || page == Page.Telegram ? above : Page.Home;
 
         /// <summary>A page with a title and a way back, which scrolls when it is long.</summary>
         FrameworkElement Frame(string title, bool back, params UIElement[] content)
@@ -754,7 +823,7 @@ namespace Maple
             name.VerticalAlignment = VerticalAlignment.Center;
             top.Children.Add(name);
             var list = new StackPanel { Margin = new Thickness(30, 0, 44, 24) };
-            foreach (var e in content) list.Children.Add(e);
+            foreach (var e in content) if (e != null) list.Children.Add(e);
             var page_ = new DockPanel();
             DockPanel.SetDock(top, Dock.Top);
             page_.Children.Add(top);
@@ -776,12 +845,13 @@ namespace Maple
         FrameworkElement PathsPage()
         {
             var rows = new StackPanel();
-            var again = Ui.Button(this, w.TestAgain, () => engine.Tell(new { cmd = "recheck" })).At(0, 12, 0, 0);
+            var again = Ui.Button(this, w.TestAgain, () => engine.Tell(new { cmd = "recheck" }), "SunkButton").At(0, 8, 0, 9);
             var away = Ui.Say(w.ChosenAway, 14.5, "medium").At(0, 8, 0, 0);
             var history = new StackPanel();
             var server = store.Servers.Find(x => x.Link == store.Link);
             var top = new StackPanel();
             if (server != null) top.Children.Add(Ui.Line(this, w.Server, Ui.Say(ServerName(server), 12.5, "", "Soft"), true, () => { above = Page.Paths; Go(Page.Servers); }));
+            if (store.Text && phase != Phase.Off) return Frame(w.Paths, true, server == null ? null : Ui.Card(top), Ui.Say(w.TextOn, 14.5).At(0, 4, 0, 0)); // there is only this one way
             engine.Tell(new { cmd = "details" });
             string drawn = null;
             RadioButton auto = null;
@@ -842,7 +912,7 @@ namespace Maple
                     history.Children.Add(line);
                 }
             };
-            return Frame(w.Paths, true, top, Ui.Say(w.PathsHint, 14.5, "", "Soft").At(0, 4, 0, 8), rows, away, again, history);
+            return Frame(w.Paths, true, server == null ? null : Ui.Card(top), Ui.Say(w.PathsHint, 14.5, "", "Soft").At(0, 0, 0, 12), Ui.Card(rows, away, again), history);
         }
 
         // ------------------------------------------------------------------------------------------ servers
@@ -897,11 +967,39 @@ namespace Maple
                 row.Children.Add(pick);
                 rows.Children.Add(row);
             }
-            var content = new List<UIElement> { Ui.Say(w.ServersHint, 14.5, "", "Soft").At(0, 0, 0, 8), rows };
+            var content = new List<UIElement> { Ui.Say(w.ServersHint, 14.5, "", "Soft").At(0, 0, 0, 12), Ui.Card(rows) };
             if (failed != "") content.Add(Ui.Say(w.Problem(failed), 14.5, "medium").At(0, 8, 0, 0));
             if (store.Servers.Any(s => s.Foreign)) content.Add(Ui.Say(w.ForeignWarning, 12.5, "", "Soft").At(0, 10, 0, 0));
-            content.Add(Ui.Button(this, w.AddServer, () => Go(Page.Link), icon: "add").At(0, 14, 0, 0));
+            content.Add(Ui.Button(this, w.AddServer, () => Go(Page.Link), icon: "add").At(0, 6, 0, 0));
             return Frame(w.Servers, true, content.ToArray());
+        }
+
+        /// <summary>Hands Telegram a proxy of its own. The link comes from the panel, not everybody has one.</summary>
+        FrameworkElement TelegramPage()
+        {
+            string link = account.Text("telegram"); // the engine has checked it
+            store.SeenTelegram = link;
+            store.Save();
+            var steps = new StackPanel();
+            int n = 0;
+            foreach (string step in new[] { w.TelegramStep1, w.TelegramStep2, w.TelegramStep3 })
+            {
+                var line = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+                line.Children.Add(Ui.Say(w.Number(++n), 14.5, "bold").At(0, 0, 14));
+                line.Children.Add(Ui.Say(step, 14.5));
+                steps.Children.Add(line);
+            }
+            var missing = Ui.Say(w.TelegramMissing, 14.5, "medium").At(0, 10, 0, 0);
+            missing.Visibility = Visibility.Collapsed;
+            var button = Ui.Button(this, w.OpenTelegram, () =>
+            {
+                bool there = link.StartsWith("tg://webproxy?");
+                try { if (there && testProxy == 0) Process.Start(new ProcessStartInfo(link) { UseShellExecute = true })?.Dispose(); }
+                catch (Win32Exception) { there = false; }
+                missing.Visibility = there ? Visibility.Collapsed : Visibility.Visible;
+            }, "InkButton");
+            return Frame(w.Telegram, true, Ui.Say(w.TelegramText, 14.5).At(0, 0, 0, 12), Ui.Card(steps), button, missing,
+                Ui.Say(w.TelegramOld, 14.5, "", "Soft").At(0, 12, 0, 0), Ui.Say(w.TelegramOnly, 12.5, "", "Soft").At(0, 10, 0, 0));
         }
 
         string reportState = "";
@@ -1024,7 +1122,7 @@ namespace Maple
             var glass = new ImageBrush { Stretch = Stretch.UniformToFill, RelativeTransform = new ScaleTransform(w.Rtl ? 1 : -1, 1, .5, .5) }; // like a mirror, which is easier to aim; Persian pages are mirrored already
             var corners = Ui.Icon("corners", 190);
             TextElement.SetForeground(corners, new SolidColorBrush(Color.FromRgb(255, 217, 138)));
-            var finder = new Border { Height = 330, CornerRadius = new CornerRadius(28, 28, 28, 8), Background = new SolidColorBrush(Color.FromRgb(23, 33, 36)) };
+            var finder = new Border { Height = 330, CornerRadius = new CornerRadius(28), Background = new SolidColorBrush(Color.FromRgb(23, 33, 36)) };
             finder.Child = new Border { CornerRadius = finder.CornerRadius, Background = glass, Child = corners };
             var text = Ui.Say(w.ScanText, 14.5, "", "Soft").At(0, 0, 0, 14);
             bool asked = false; // the engine looks at one picture at a time
@@ -1070,9 +1168,9 @@ namespace Maple
             Redraw();
         }
 
-        FrameworkElement LanguageChoice() => Ui.Choice(this, new[] { ("fa", "فارسی"), ("en", "English") }, store.Language, language =>
+        FrameworkElement LanguageChoice() => Ui.Choice(this, Words.Languages, store.Language, language =>
         {
-            store.Language = language;
+            store.Language = store.Spoken = language;
             store.Save();
             w = Words.Of(language);
             // after the click has been dealt with: the button itself is about to disappear
@@ -1085,47 +1183,54 @@ namespace Maple
         FrameworkElement SettingsPage()
         {
             checkState = "";
-            var list = new List<UIElement> { Ui.Say(w.Language, 15, "medium").At(0, 0, 0, 6), LanguageChoice() };
+            FrameworkElement exit = null, subscription = null, other = null;
             var sites = account.Object("sites");
             if (sites != null && sites.Count > 1)
             {
-                list.Add(Ui.Lines(w.Exit, store.Pin == "" ? w.ExitHint : w.ExitPinned).At(0, 18, 0, 6));
                 var options = new[] { ("", w.Automatic) }.Concat(sites.Keys.OrderByDescending(k => k, StringComparer.Ordinal).Select(k => (k, SiteName(k)))).ToArray();
-                list.Add(Ui.Choice(this, options, store.Pin == "" ? store.Prefer : store.Pin, key => // with a path chosen by hand no country is marked
+                exit = Ui.Card(Ui.Lines(w.Exit, store.Pin == "" ? w.ExitHint : w.ExitPinned).At(0, 5, 0, 9), Ui.Choice(this, options, store.Pin == "" ? store.Prefer : store.Pin, key => // with a path chosen by hand no country is marked
                 {
                     store.Pin = "";
                     store.Prefer = key;
                     store.Save();
                     engine.Tell(new { cmd = "prefer", prefer = Prefer });
-                }));
+                }).At(0, 0, 0, 7));
             }
-            list.Add(Ui.Switch(this, w.LocalSkip, w.LocalSkipHint, store.LocalSkip, on => { store.LocalSkip = on; store.Save(); Restart(); }).At(0, 16, 0, 9));
-            list.Add(Ui.Switch(this, w.StartWithWindows, w.StartWithWindowsHint, store.StartWithWindows, on =>
-            {
-                store.StartWithWindows = on; // Windows always starts the app, which ends at once when this is off
-                store.Save();
-            }));
+            bool messages = account.Flag("has_text"), telegram = account.Text("telegram") != "";
+            if (messages || telegram) other = Ui.Card(
+                messages ? Ui.Switch(this, w.TextMode, w.TextModeHint, store.Text, on => Dispatcher.BeginInvoke(new Action(() => SetText(on)))) : null,
+                telegram ? Ui.Line(this, w.Telegram, Ui.Say(w.TelegramHint, 12.5, "", "Soft"), true, () => { above = Page.Settings; Go(Page.Telegram); }) : null);
             if (account != null)
             {
                 long quota = account.Number("quota"), expire = account.Number("expire");
                 string mark = w.Rtl ? "\u200F" : ""; // keeps a Latin name and the number after it in order
                 string text = mark + account.Text("name") + mark + " · " + w.Usage(w.Size(account.Number("used")), quota > 0 ? w.Size(quota) : null) + "\n" + w.Until(expire > 0 ? w.Date(expire) : null);
                 if (account.Flag("foreign")) text = (account.Text("name") != "" ? mark + account.Text("name") + mark + "\n" : "") + w.Foreign;
-                list.Add(Ui.Line(this, w.Subscription, Ui.Say(text, 12.5, "", "Soft"), false, null));
+                subscription = Ui.Line(this, w.Subscription, Ui.Say(text, 12.5, "", "Soft"), false, null);
             }
-            list.Add(Ui.Line(this, w.Servers, Ui.Say(w.ServersCount(w.Number(store.Servers.Count)), 12.5, "", "Soft"), true, () => { above = Page.Settings; Go(Page.Servers); }));
             var check = Ui.Say("", 12.5, "", "Soft");
-            list.Add(Ui.Line(this, w.Version + " " + w.Release(Program.Version), check, false, () =>
+            var list = new UIElement[]
             {
-                if (checking) return;
-                checking = true;
-                engine.Send(new { cmd = "check", dir = Folder });
-                Redraw();
-            }));
-            list.Add(Ui.Line(this, w.Source, Ui.Say(w.SourceHint, 12.5, "", "Soft"), false, Program.Source == "" ? (Action)null : () => Process.Start(new ProcessStartInfo("explorer.exe", Program.Source))));
-            list.Add(Ui.Say(w.Designed, 12.5, "", "Soft").At(0, 10, 0, 0));
+                Ui.Card(Ui.Say(w.Language, 15, "medium").At(0, 5, 0, 9), LanguageChoice().At(0, 0, 0, 7)), exit, other,
+                Ui.Card(Ui.Switch(this, w.LocalSkip, w.LocalSkipHint, store.LocalSkip, on => { store.LocalSkip = on; store.Save(); Restart(); }),
+                    Ui.Switch(this, w.StartWithWindows, w.StartWithWindowsHint, store.StartWithWindows, on =>
+                    {
+                        store.StartWithWindows = on; // Windows always starts the app, which ends at once when this is off
+                        store.Save();
+                    })),
+                Ui.Card(subscription, Ui.Line(this, w.Servers, Ui.Say(w.ServersCount(store.Servers.Count), 12.5, "", "Soft"), true, () => { above = Page.Settings; Go(Page.Servers); })),
+                Ui.Card(Ui.Line(this, w.Version + " " + w.Release(Program.Version), check, false, () =>
+                    {
+                        if (checking) return;
+                        checking = true;
+                        engine.Send(new { cmd = "check", dir = Folder });
+                        Redraw();
+                    }),
+                    Ui.Line(this, w.Source, Ui.Say(w.SourceHint, 12.5, "", "Soft"), false, Program.Source == "" ? (Action)null : () => Process.Start(new ProcessStartInfo("explorer.exe", Program.Source)))),
+                Ui.Say(w.Designed, 12.5, "", "Soft").At(18, 4, 0, 0),
+            };
             refresh = () => check.Text = checking ? "…" : checkState == "" ? w.CheckUpdate : checkState == "newest" ? w.UpToDate : w.NoAnswer;
-            return Frame(w.Settings, true, list.ToArray());
+            return Frame(w.Settings, true, list);
         }
     }
 }

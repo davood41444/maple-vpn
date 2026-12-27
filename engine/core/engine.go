@@ -14,6 +14,7 @@ import (
 	"github.com/sagernet/sing-box/experimental/deprecated"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/protocol/dnsline"
 	"github.com/sagernet/sing-box/protocol/smart"
 	"github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/service"
@@ -127,12 +128,19 @@ func Wake() {
 func OnChange(f func()) {
 	if f == nil {
 		smart.Notify.Store(nil)
+		dnsline.Notify.Store(nil)
 		return
 	}
 	smart.Notify.Store(&f)
+	dnsline.Notify.Store(&f)
 }
 
-func Status(events bool) string { return smart.StatusJSON(events) }
+func Status(events bool) string {
+	if line := dnsline.Current(); line != nil {
+		return line.StatusJSON(events)
+	}
+	return smart.StatusJSON(events)
+}
 
 func Prefer(v string) {
 	if s := smart.Current(); s != nil {
@@ -141,6 +149,9 @@ func Prefer(v string) {
 }
 
 func Recheck() {
+	if line := dnsline.Current(); line != nil {
+		line.Recheck()
+	}
 	if s := smart.Current(); s != nil {
 		s.Recheck()
 	}

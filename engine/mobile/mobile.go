@@ -76,8 +76,7 @@ func Fetch(link string, direct bool) (result string, err error) {
 		if p, changed, err = core.Fetch(dir, link, direct); err != nil {
 			return
 		}
-		p.Config = nil
-		b, _ := json.Marshal(map[string]any{"changed": changed, "profile": p})
+		b, _ := json.Marshal(map[string]any{"changed": changed, "profile": p.Public()})
 		result = string(b)
 	})
 	return
@@ -87,8 +86,7 @@ func Fetch(link string, direct bool) (result string, err error) {
 func Profile() (result string) {
 	onGo(func() {
 		if p, err := core.LoadProfile(dir); err == nil {
-			p.Config = nil
-			b, _ := json.Marshal(p)
+			b, _ := json.Marshal(p.Public())
 			result = string(b)
 		}
 	})
@@ -102,8 +100,7 @@ func Open(link string, cached bool) (result string, err error) {
 		if p, err = core.Open(dir, link, cached); err != nil {
 			return
 		}
-		p.Config = nil
-		b, _ := json.Marshal(p)
+		b, _ := json.Marshal(p.Public())
 		result = string(b)
 	})
 	return
@@ -112,11 +109,11 @@ func Open(link string, cached bool) (result string, err error) {
 // Forget removes what is stored of a server.
 func Forget(link string) { onGo(func() { core.Forget(dir, link) }) }
 
-// Start connects with the stored profile, which is the one of link.
-func Start(platform Platform, link, prefer string, localSkip bool) (err error) {
+// Start connects with the stored profile, which is the one of link. text: the emergency mode.
+func Start(platform Platform, link, prefer string, localSkip, text bool) (err error) {
 	onGo(func() {
 		var config string
-		if config, err = core.BuildConfig(dir, core.Choices{Prefer: prefer, LocalSkip: localSkip}); err != nil {
+		if config, err = core.BuildConfig(dir, core.Choices{Prefer: prefer, LocalSkip: localSkip, Text: text}); err != nil {
 			return
 		}
 		core.Protect = func(fd uintptr) error {

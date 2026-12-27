@@ -87,7 +87,7 @@ func foreignProfile(text string) (*Profile, error) {
 	if len(paths) == 0 {
 		return nil, errors.New("link")
 	}
-	site := map[string]string{"en": "another server", "fa": "سرور دیگر"}
+	site := map[string]string{"en": "another server", "fa": "سرور دیگر", "az": "başqa server", "tr": "başka sunucu", "ru": "другой сервер", "zh": "其他服务器"}
 	if name != "" {
 		site = map[string]string{"en": name, "fa": name}
 	}

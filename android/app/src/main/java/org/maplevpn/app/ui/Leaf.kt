@@ -88,8 +88,11 @@ fun Leaf(
             ),
     ) {
         val k = this.size.minDimension / LeafShape.BOX
-        withTransform({ scale(k, k, Offset.Zero) }) {
-            if (focused) drawCircle(mood.soft, 99f, Offset(100f, 100f), style = Stroke(1.5f))
+        val middle = Offset(this.size.width / 2, this.size.height / 2)
+        drawCircle(mood.plate, 100f * k, middle, alpha = .45f)
+        drawCircle(mood.plate, 84f * k, middle, alpha = .55f)
+        if (focused) drawCircle(mood.soft, 99f * k, middle, style = Stroke(1.5f * k))
+        withTransform({ scale(k * LEAF, k * LEAF, Offset.Zero); translate(OUT, OUT - 3f) }) {
             drawPath(shape.body, mood.leaf)
             shape.veins.forEachIndexed { i, vein ->
                 val family = families.getOrNull(i)
@@ -111,6 +114,10 @@ fun Leaf(
         }
     }
 }
+
+/** The part of the disc that the leaf takes, and what moves it to the middle. */
+private const val LEAF = .72f
+private const val OUT = 100f / LEAF - 100f
 
 /** From the left edge of the leaf to the right one, so that the search walks around it. */
 private val sweepOrder = listOf(6, 4, 2, 0, 1, 3, 5)

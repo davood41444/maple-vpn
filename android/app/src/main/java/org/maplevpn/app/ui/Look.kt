@@ -18,9 +18,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.maplevpn.app.English
 import org.maplevpn.app.Phase
 import org.maplevpn.app.R
 import org.maplevpn.app.Words
@@ -29,6 +29,8 @@ import org.maplevpn.app.Words
 @Immutable
 data class Mood(
     val ground: Color,
+    /** The ground gets deeper towards the bottom of the screen. */
+    val deep: Color,
     val plate: Color,
     val leaf: Color,
     val vein: Color,
@@ -40,16 +42,22 @@ data class Mood(
     /** Marks the path in use on a paper page. */
     val used get() = if (darkIcons) Teal else Color(0xFF35B5A8)
 
+    /** Behind a choice that lies on a plate. */
+    val sunk get() = text.copy(alpha = .07f)
+
     /** Something went wrong, on a paper page. */
     val alert get() = if (darkIcons) Color(0xFFB5432F) else Color(0xFFE08A78)
 }
 
-private val Paper = Mood(Color(0xFFE9EDEE), Color(0xFFD9E0E2), Color(0xFFB5432F), Color(0xFFCF7360), Color.White, Color(0xFF172124), Color(0xFF56656A), true)
-private val Amber = Mood(Color(0xFFF2B33D), Color(0xFFE2A12A), Color(0xFFDB9720), Color(0xFFEBAF45), Color(0xFFFFF4D6), Color(0xFF2B1D03), Color(0xFF573F0C), true)
-private val Lake = Mood(Color(0xFF0C7C74), Color(0xFF0A6A63), Color(0xFF1B9389), Color(0xFF43ABA2), Color(0xFFFFD98A), Color.White, Color(0xFFCDEBE7), false)
-private val PaperNight = Mood(Color(0xFF172124), Color(0xFF243237), Color(0xFFA8402E), Color(0xFFC4695A), Color.White, Color(0xFFE9EDEE), Color(0xFF9FAEB3), false)
-private val AmberNight = Mood(Color(0xFF2E2108), Color(0xFF43310E), Color(0xFF8F6414), Color(0xFFB9862A), Color(0xFFFFE3A3), Color(0xFFFFF1D2), Color(0xFFD3B878), false)
-private val LakeNight = Mood(Color(0xFF0A2F2C), Color(0xFF11403C), Color(0xFF125A54), Color(0xFF2C7F77), Color(0xFFFFD98A), Color(0xFFECF7F5), Color(0xFF9CC7C1), false)
+private fun mood(ground: Long, deep: Long, plate: Long, leaf: Long, vein: Long, live: Long, text: Long, soft: Long, darkIcons: Boolean) =
+    Mood(Color(ground), Color(deep), Color(plate), Color(leaf), Color(vein), Color(live), Color(text), Color(soft), darkIcons)
+
+private val Paper = mood(0xFFF1F5F5, 0xFFDCE5E6, 0xFFFFFFFF, 0xFFBE4430, 0xFFDB8070, 0xFFFFFFFF, 0xFF14201F, 0xFF52625F, true)
+private val Amber = mood(0xFFF9C65C, 0xFFEB9F25, 0x4DFFFFFF, 0xFFC98210, 0xFFE5A83C, 0xFFFFF8E2, 0xFF2B1D03, 0xFF523B09, true)
+private val Lake = mood(0xFF108A80, 0xFF064F4B, 0x24FFFFFF, 0xFF2BA99D, 0xFF66C6BC, 0xFFFFD98A, 0xFFFFFFFF, 0xFFCDEBE7, false)
+private val PaperNight = mood(0xFF19262A, 0xFF0E1618, 0xFF243439, 0xFFB04430, 0xFFCC7362, 0xFFFFFFFF, 0xFFEAF0F0, 0xFF9FB0B3, false)
+private val AmberNight = mood(0xFF46320B, 0xFF1F1603, 0x1FFFFFFF, 0xFF9C6E17, 0xFFC5923A, 0xFFFFE3A3, 0xFFFFF1D2, 0xFFD8BE82, false)
+private val LakeNight = mood(0xFF0C4540, 0xFF051E1C, 0x1AFFFFFF, 0xFF17726A, 0xFF3D9289, 0xFFFFD98A, 0xFFECF7F5, 0xFFA2CCC6, false)
 
 val Teal = Color(0xFF0C7C74)
 
@@ -67,10 +75,10 @@ fun moodOf(phase: Phase): Mood {
 
     @Composable
     fun Color.eased(): Color = animateColorAsState(this, tween(650), label = "mood").value
-    return Mood(to.ground.eased(), to.plate.eased(), to.leaf.eased(), to.vein.eased(), to.live.eased(), to.text.eased(), to.soft.eased(), to.darkIcons)
+    return Mood(to.ground.eased(), to.deep.eased(), to.plate.eased(), to.leaf.eased(), to.vein.eased(), to.live.eased(), to.text.eased(), to.soft.eased(), to.darkIcons)
 }
 
-val LocalWords = staticCompositionLocalOf<Words> { English }
+val LocalWords = staticCompositionLocalOf<Words> { error("no words") }
 
 private val Vazirmatn = FontFamily(
     Font(R.font.vazirmatn_regular, FontWeight.Normal),
@@ -79,14 +87,33 @@ private val Vazirmatn = FontFamily(
     Font(R.font.vazirmatn_black, FontWeight.Black),
 )
 
-/** One family for both scripts; the weight does the work. */
+/** Vazirmatn has the Persian and the Latin letters. Russian and Chinese look better in the phone's own font than half in each. */
 object Type {
-    val state = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Black, fontSize = 38.sp, lineHeight = 50.sp)
-    val title = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Black, fontSize = 27.sp, lineHeight = 38.sp)
-    val figure = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 26.sp)
-    val body = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 26.sp)
-    val strong = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 26.sp)
-    val small = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 21.sp)
+    private class Styles(family: FontFamily) {
+        val state = TextStyle(fontFamily = family, fontWeight = FontWeight.Black, fontSize = 32.sp, lineHeight = 42.sp)
+        val title = TextStyle(fontFamily = family, fontWeight = FontWeight.Black, fontSize = 26.sp, lineHeight = 36.sp)
+        val figure = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 26.sp)
+        val body = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 26.sp)
+        val strong = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 26.sp)
+        val small = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 21.sp)
+        val label = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+    }
+
+    private val own = Styles(Vazirmatn)
+    private val phone = Styles(FontFamily.Default)
+    private var now = own
+
+    fun suit(language: String) {
+        now = if (language == "ru" || language == "zh") phone else own
+    }
+
+    val state get() = now.state
+    val title get() = now.title
+    val figure get() = now.figure
+    val body get() = now.body
+    val strong get() = now.strong
+    val small get() = now.small
+    val label get() = now.label
 }
 
 /** Drawn with the round lines of the leaf's veins. */
@@ -110,6 +137,8 @@ object Lines {
     val power = icon("power", "M12,3.5 L12,11.5", "M7.4,6.4 A8,8 0,1 0,16.6 6.4")
     val paths = icon("paths", "M12,20.5 L12,4 M12,17 Q8,14 4.5,8 M12,17 Q16,14 19.5,8")
     val report = icon("report", "M5.5,20.5 L5.5,4 L18.5,4 L15.5,8.5 L18.5,13 L5.5,13")
+    val message = icon("message", "M6,5 L18,5 Q20,5 20,7 L20,14 Q20,16 18,16 L11.5,16 L7,19.5 L7,16 L6,16 Q4,16 4,14 L4,7 Q4,5 6,5 Z", "M8.5,10.5 L15.5,10.5")
+    val plane = icon("plane", "M20,4.5 L3.8,11 L9.5,13.5 L12,19.5 Z", "M9.5,13.5 L20,4.5")
     val check = icon("check", "M5,12.5 L10,17.5 L19,7")
     val add = icon("add", "M12,5 L12,19 M5,12 L19,12")
     val remove = icon("remove", "M5,7 L19,7 M9.5,7 L9.5,4.5 L14.5,4.5 L14.5,7 M7,7 L7.8,19.5 L16.2,19.5 L17,7")

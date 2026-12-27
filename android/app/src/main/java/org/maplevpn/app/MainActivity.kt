@@ -21,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplevpn.app.ui.AppsPage
+import org.maplevpn.app.ui.Doors
 import org.maplevpn.app.ui.Home
 import org.maplevpn.app.ui.Link
 import org.maplevpn.app.ui.LocalWords
@@ -56,8 +58,10 @@ import org.maplevpn.app.ui.ScanPage
 import org.maplevpn.app.ui.ServersPage
 import org.maplevpn.app.ui.SettingsPage
 import org.maplevpn.app.ui.Strip
+import org.maplevpn.app.ui.TelegramPage
 import org.maplevpn.app.ui.Type
 import org.maplevpn.app.ui.Welcome
+import org.maplevpn.app.ui.isStuck
 import org.maplevpn.app.ui.moodOf
 import org.maplevpn.app.ui.paper
 import vpn.maple.mobile.Mobile
@@ -70,16 +74,20 @@ private const val REPORT = "report"
 private const val SETTINGS = "settings"
 private const val APPS = "apps"
 private const val SERVERS = "servers"
+private const val TELEGRAM = "telegram"
 
 class MainActivity : ComponentActivity() {
     /** A link that was opened or shared into the app, or the address of a shared picture of its QR code. */
     private val incoming = mutableStateOf("")
 
+    /** The notification about a new version was tapped. */
+    private val updating = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) accept(intent)
-        setContent { Root(incoming.value) { incoming.value = "" } }
+        setContent { Root(incoming.value, updating) { incoming.value = "" } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -87,7 +95,18 @@ class MainActivity : ComponentActivity() {
         accept(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        Vpn.watched = true
+    }
+
+    override fun onStop() {
+        Vpn.watched = false
+        super.onStop()
+    }
+
     private fun accept(intent: Intent) {
+        if (intent.action == Notice.UPDATE) updating.value = true
         if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
             incoming.value = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { it.scheme == "content" }?.toString().orEmpty()
             return
@@ -102,10 +121,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Root(incoming: String, onTaken: () -> Unit) {
+private fun Root(incoming: String, updating: MutableState<Boolean>, onTaken: () -> Unit) {
     var language by remember { mutableStateOf(Store.language) }
     var page by rememberSaveable { mutableStateOf(if (Store.link.isEmpty()) LINK else HOME) }
-    var above by rememberSaveable { mutableStateOf(SETTINGS) } // the page from which the servers were opened
+    var above by rememberSaveable { mutableStateOf(SETTINGS) } // the page from which the servers or Telegram were opened
     var offered by rememberSaveable { mutableStateOf("") }
     var picture by remember { mutableStateOf<Uri?>(null) }
     val status by Vpn.status.collectAsState()
@@ -114,6 +133,7 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val w = words(language)
+    Type.suit(language)
 
     var resumed by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -126,6 +146,7 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
                 val age = System.currentTimeMillis() / 1000 - (Subscription.account.value?.fetched ?: 0)
                 if (Store.link.isNotEmpty() && age > 1800) runCatching { Subscription.fetch() }
                 Updates.check()
+                Updates.prepare(open = true)
             }
             while (true) {
                 withContext(Dispatchers.Default) { Vpn.refresh() }
@@ -156,6 +177,13 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
         if (permission != null) askVpn.launch(permission) else connect()
     }
 
+    /** Switches the emergency mode on or off, and connects. */
+    fun text(on: Boolean) {
+        Store.text = on
+        page = HOME
+        if (Vpn.status.value.phase == Phase.Off) { if (on) toggle() } else Vpn.restart(context)
+    }
+
     val askInstall = rememberLauncherForActivityResult(StartActivityForResult()) {
         if (Updates.permission() == null) scope.launch { Updates.install() } else Updates.failed("source")
     }
@@ -165,6 +193,17 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
         val permission = Updates.permission()
         if (permission != null) askInstall.launch(permission) else scope.launch { Updates.install() }
     }
+
+    LaunchedEffect(updating.value) {
+        if (!updating.value) return@LaunchedEffect
+        scope.launch { // this effect ends with the next line
+            withContext(Dispatchers.IO) { if (Updates.offer.value == null) Updates.check(now = true) }
+            if (Updates.offer.value != null) update()
+        }
+        updating.value = false
+    }
+
+    var asking by remember { mutableStateOf(false) } // whether to change to the emergency mode
 
     fun language(new: String) {
         Store.language = new
@@ -178,7 +217,7 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
     Bars(mood)
     val direction = if (w.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalWords provides w, LocalLayoutDirection provides direction) {
-        BackHandler(page == SCAN || !home && Store.link.isNotEmpty()) { page = when (page) { SCAN -> LINK; LINK -> SERVERS; SERVERS -> above; APPS -> SETTINGS; else -> HOME } }
+        BackHandler(page == SCAN || !home && Store.link.isNotEmpty()) { page = when (page) { SCAN -> LINK; LINK -> SERVERS; SERVERS, TELEGRAM -> above; APPS -> SETTINGS; else -> HOME } }
         AnimatedContent(
             page,
             transitionSpec = {
@@ -190,12 +229,19 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
         ) { shown ->
             when (shown) {
                 HOME -> Home(
-                    status, problem, { MainStrip(it, account, resumed, ::update) }, ::toggle,
-                    onPaths = { page = PATHS }, onReport = { page = REPORT }, onSettings = { page = SETTINGS }, onUpdate = ::update,
+                    status, problem, { MainStrip(it, account, resumed, ::update, ::text) { above = HOME; page = TELEGRAM } }, ::toggle,
+                    Doors(
+                        paths = { page = PATHS },
+                        text = if (status.text || account?.text == true) ({ if (status.text) text(false) else asking = true }) else null,
+                        telegram = if (account?.telegram.isNullOrEmpty()) null else ({ above = HOME; page = TELEGRAM }),
+                        report = { page = REPORT },
+                    ),
+                    onSettings = { page = SETTINGS }, onUpdate = ::update,
                 )
 
                 PATHS -> PathsPage(status, { above = PATHS; page = SERVERS }) { page = HOME }
                 SERVERS -> ServersPage({ page = above }) { offered = ""; picture = null; page = LINK }
+                TELEGRAM -> TelegramPage(account?.telegram.orEmpty()) { page = above }
                 REPORT -> ReportPage { page = HOME }
                 APPS -> AppsPage { page = SETTINGS }
                 SCAN -> ScanPage({ page = LINK }) {
@@ -204,7 +250,8 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
                 }
 
                 SETTINGS -> SettingsPage(
-                    account, { page = HOME }, ::language, { page = APPS }, { above = SETTINGS; page = SERVERS },
+                    account, { page = HOME }, ::language, { page = APPS }, { above = SETTINGS; page = SERVERS }, { above = SETTINGS; page = TELEGRAM },
+                    status.text, ::text,
                     remember(resumed) { Phone.runsInBackground(context) },
                     { runCatching { context.startActivity(Phone.askForBackground()) } }, ::update,
                 )
@@ -217,6 +264,17 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
                     page = HOME
                 }
             }
+        }
+        if (asking) {
+            val paper = paper()
+            AlertDialog(
+                onDismissRequest = { asking = false },
+                containerColor = paper.ground,
+                title = { Say(w.textMode, Type.figure, paper.text) },
+                text = { Say(w.textModeHint + "\n\n" + w.textOn, Type.body, paper.soft) },
+                confirmButton = { Link(w.connect, paper.used) { asking = false; text(true) } },
+                dismissButton = { Link(w.cancel, paper.soft) { asking = false } },
+            )
         }
         if (incoming.startsWith("content:")) {
             SideEffect {
@@ -255,13 +313,14 @@ private fun Root(incoming: String, onTaken: () -> Unit) {
 
 /** The one thing the user should know now, the most important first. */
 @Composable
-private fun MainStrip(mood: Mood, account: Account?, resumed: Int, onUpdate: () -> Unit) {
+private fun MainStrip(mood: Mood, account: Account?, resumed: Int, onUpdate: () -> Unit, onText: (Boolean) -> Unit, onTelegram: () -> Unit) {
     val w = LocalWords.current
     val context = LocalContext.current
     val status by Vpn.status.collectAsState()
     val offer by Updates.offer.collectAsState()
     val progress by Updates.progress.collectAsState()
     val failed by Updates.problem.collectAsState()
+    val loaded by Updates.loaded.collectAsState()
     var closed by remember { mutableIntStateOf(0) }
     val now = System.currentTimeMillis()
     val notice = account?.notice?.let { it[Store.language] ?: it["en"] }.orEmpty()
@@ -270,13 +329,18 @@ private fun MainStrip(mood: Mood, account: Account?, resumed: Int, onUpdate: () 
     }
     val left = account?.takeIf { it.quota > 0 }?.let { (it.quota - it.used).coerceAtLeast(0) }
     val update = offer
+    val telegram = account?.telegram.orEmpty()
+    val stuck = isStuck(status)
     when {
         // the hint comes with the download: later the message of Play Protect covers it
         progress in 0..100 -> Strip(w.updating(w.number(progress)) + "\n" + w.scanHint, mood, null, {})
         progress > 100 -> Strip(w.installing + "\n" + w.scanHint, mood, null, {})
+        status.text -> Strip(w.textOn, mood, w.normalMode, { onText(false) }, w.telegram.takeIf { stuck && telegram.isNotEmpty() }, onTelegram)
+        stuck && account?.text == true -> Strip(w.textNow, mood, w.textMode, { onText(true) }, w.telegram.takeIf { telegram.isNotEmpty() }, onTelegram)
+        stuck && telegram.isNotEmpty() -> Strip(w.telegramNow, mood, w.telegram, onTelegram) // an update would not arrive either
         update != null -> {
             val notes = update.notes[Store.language] ?: update.notes["en"].orEmpty()
-            val text = if (failed.isEmpty()) listOf(w.updateReady(w.release(update.version)), notes).filter { it.isNotEmpty() }.joinToString("\n") else w.problem(failed)
+            val text = if (failed.isEmpty()) listOf(w.updateReady(w.release(update.version)), notes, if (loaded) w.updateLoaded else "").filter { it.isNotEmpty() }.joinToString("\n") else w.problem(failed)
             Strip(text, mood, w.updateNow, onUpdate)
         }
 
@@ -290,6 +354,8 @@ private fun MainStrip(mood: Mood, account: Account?, resumed: Int, onUpdate: () 
 
         account != null && left != null && left < account.quota / 10 -> Strip(w.nearlyUsed(w.size(left)), mood, null, {})
         account != null && account.expire > 0 && account.expire * 1000 - now < 5 * 86_400_000L -> Strip(w.endsSoon(w.date(account.expire)), mood, null, {})
+        telegram.isNotEmpty() && telegram != Store.seenTelegram && closed >= 0 ->
+            Strip(w.telegramReady, mood, w.setUp, onTelegram, w.later, { Store.seenTelegram = telegram; closed++ })
     }
 }
 

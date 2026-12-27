@@ -18,6 +18,7 @@ import (
 	"github.com/sagernet/sing-box/protocol/anytls"
 	"github.com/sagernet/sing-box/protocol/block"
 	"github.com/sagernet/sing-box/protocol/direct"
+	"github.com/sagernet/sing-box/protocol/dnsline"
 	"github.com/sagernet/sing-box/protocol/group"
 	"github.com/sagernet/sing-box/protocol/hysteria2"
 	"github.com/sagernet/sing-box/protocol/mixed"
@@ -54,6 +55,7 @@ func registries(ctx context.Context) context.Context {
 	hysteria2.RegisterOutbound(out)
 	tuic.RegisterOutbound(out)
 	xhttp.RegisterOutbound(out)
+	dnsline.RegisterOutbound(out)
 
 	resolvers := dns.NewTransportRegistry()
 	transport.RegisterTCP(resolvers)

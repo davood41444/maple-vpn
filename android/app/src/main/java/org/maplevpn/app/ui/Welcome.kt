@@ -32,6 +32,7 @@ import androidx.core.content.getSystemService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.maplevpn.app.LANGUAGES
 import org.maplevpn.app.Phase
 import org.maplevpn.app.Pictures
 import org.maplevpn.app.Servers
@@ -97,7 +98,7 @@ fun Welcome(offered: String, picture: Uri?, onLanguage: (String) -> Unit, onScan
     Page(if (onBack == null) "Maple VPN" else w.addServer, mood, onBack) {
         if (onBack == null) {
             // the first thing a new user sees: whose app this is, and in which language it speaks
-            Choice(listOf("fa" to "فارسی", "en" to "English"), Store.language, mood, onLanguage)
+            Choice(LANGUAGES, Store.language, mood, onChoose = onLanguage)
             Leaf(mood, Phase.Off, emptyList(), false, w.next, w.off, Modifier.align(Alignment.CenterHorizontally).padding(top = 26.dp, bottom = 14.dp).size(190.dp), null)
         }
         if (onBack == null) Say(w.welcome, Type.title, mood.text, Modifier.padding(bottom = 4.dp))

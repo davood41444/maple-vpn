@@ -30,6 +30,8 @@ data class Status(
     val down: Long = 0,
     val up: Long = 0,
     val offline: Boolean = false,
+    /** The emergency mode: only text messages, inside of DNS questions. */
+    val text: Boolean = false,
     val paths: List<PathInfo> = emptyList(),
     val changes: List<Change> = emptyList(),
     /** When this was read. Without it a quiet connection would look the same every second and the clock would stand still. */
@@ -39,6 +41,10 @@ data class Status(
 /** What the screens, the notification and the tile show about the connection. */
 object Vpn {
     val status = MutableStateFlow(Status())
+
+    /** The app is on the screen. */
+    @Volatile
+    var watched = false
 
     /** Why the VPN could not start, or no path lets it in: permission, network, link, disabled, server or engine. */
     val problem = MutableStateFlow("")
@@ -70,7 +76,7 @@ object Vpn {
 
     fun starting() {
         problem.value = ""
-        status.value = Status(Phase.Starting)
+        status.value = Status(Phase.Starting, text = Store.text)
     }
 
     fun stopped(reason: String = "") {
@@ -95,6 +101,7 @@ object Vpn {
             down = o.optLong("down"),
             up = o.optLong("up"),
             offline = net == "none",
+            text = o.optBoolean("text"),
             paths = List(paths?.length() ?: 0) { i ->
                 val p = paths!!.getJSONObject(i)
                 PathInfo(p.getString("tag"), p.optString("site"), p.optBoolean("alive"), p.optBoolean("active"), p.optInt("ping"), p.optInt("real"), p.optBoolean("rest"))
@@ -119,6 +126,7 @@ object Vpn {
 
     fun stop(context: Context) {
         Store.wanted = false
+        Store.text = false
         if (Mobile.running() || status.value.phase != Phase.Off) {
             context.startService(Intent(context, MapleVpnService::class.java).setAction(MapleVpnService.STOP))
         }

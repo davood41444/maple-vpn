@@ -9,6 +9,10 @@ data class Account(
     val sites: Map<String, Map<String, String>>, val notice: Map<String, String>, val prefer: String, val fetched: Long,
     /** The servers of somebody else: there is no panel behind them. */
     val foreign: Boolean, val host: String,
+    /** Gives Telegram a way without the VPN, or "". The engine has checked it. */
+    val telegram: String,
+    /** There is an emergency mode for text messages. */
+    val text: Boolean,
 )
 
 /** The profile behind the user's link. All functions except [load] use the network: call them off the main thread. */
@@ -54,7 +58,7 @@ object Subscription {
         return Account(
             o.optString("name"), o.optLong("used"), o.optLong("quota"), o.optLong("expire"),
             sites?.keys()?.asSequence()?.associateWith { texts(sites.optJSONObject(it)) } ?: emptyMap(),
-            texts(o.optJSONObject("notice")), o.optString("prefer"), o.optLong("fetched"), o.optBoolean("foreign"), o.optString("host"),
+            texts(o.optJSONObject("notice")), o.optString("prefer"), o.optLong("fetched"), o.optBoolean("foreign"), o.optString("host"), o.optString("telegram"), o.optBoolean("has_text"),
         )
     }
 }

@@ -1,6 +1,6 @@
 # Maple VPN
 
-A small VPN app for Android and Windows, in English and Persian. One tap connects. The app measures every path to your own
+A small VPN app for Android and Windows, in English, Persian, Azerbaijani, Turkish, Russian and Chinese. One tap connects. The app measures every path to your own
 servers while you use it and moves to the fastest one that works, without dropping what you are doing.
 
 You need a link from the person who runs your server. Paste it, scan its QR code with the camera, or open a picture of
@@ -53,6 +53,8 @@ bash windows/build.sh           # MapleVPN.msi, on Windows
 (cd android && ./gradlew :app:assembleDebug)
 ```
 
+The texts of both apps are in [`words`](words), one file per language. `python check-words.py` finds missing ones.
+
 `release.sh` builds the signed files of a release. It needs your own keys in `signing/`.
 
 ## What your server has to offer
@@ -64,6 +66,8 @@ problem reports to `report`. The format is described in [`engine/core/profile.go
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). The engine is built on [sing-box](https://github.com/SagerNet/sing-box)
 (GPL-3.0-or-later). Maple VPN is a separate project: the authors of sing-box did not make it and do not endorse it.
+The emergency mode speaks the protocol of [dnstt](https://www.bamsoftware.com/software/dnstt/) (CC0) with [kcp-go](https://github.com/xtaci/kcp-go) (MIT)
+and [noise](https://github.com/flynn/noise) (BSD).
 QR codes are read with [gozxing](https://github.com/makiuchi-d/gozxing) (MIT), a port of
 [ZXing](https://github.com/zxing/zxing) (Apache-2.0). The font is [Vazirmatn](https://github.com/rastikerdar/vazirmatn) (SIL Open Font License 1.1,
 [text](design/Vazirmatn-OFL.txt)).

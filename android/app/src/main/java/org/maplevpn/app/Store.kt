@@ -2,8 +2,6 @@ package org.maplevpn.app
 
 import android.content.Context
 import android.content.SharedPreferences
-import java.util.Locale
-import java.util.TimeZone
 import kotlin.reflect.KProperty
 
 /** The settings of this phone. */
@@ -12,19 +10,27 @@ object Store {
 
     fun open(context: Context) {
         prefs = context.getSharedPreferences("maple", Context.MODE_PRIVATE)
-        if (language.isEmpty()) {
-            val persian = Locale.getDefault().language == "fa" || TimeZone.getDefault().id == "Asia/Tehran"
-            language = if (persian) "fa" else "en"
-        }
     }
 
     /** The personal link, or "" before the first use. */
     var link by Text()
-    var language by Text()
+
+    /** The language the user has chosen, "" = the one of the phone. */
+    private var spoken by Text()
+    var language: String
+        get() = spoken.ifEmpty {
+            val phone = Words.ofPhone()
+            // versions before 1.7 knew only two languages and wrote down which one they had taken
+            when (prefs.getString("language", "")) { "fa" -> "fa"; "en" -> if (phone == "fa") "en" else phone; else -> phone }
+        }
+        set(value) { spoken = value }
 
     /** The user switched the VPN on: start it again after a reboot or an update. */
     var wanted by Flag(false)
     var startWithPhone by Flag(true)
+
+    /** The emergency mode for text messages is on. It ends when the user disconnects or goes back to normal. */
+    var text by Flag(false)
 
     /** Iranian sites go around the VPN. */
     var localSkip by Flag(true)
@@ -46,6 +52,12 @@ object Store {
     var batteryLater by Number()
     var updateChecked by Number()
     var seenNotice by Text()
+
+    /** The new version of which a notification has told. */
+    var toldUpdate by Text()
+
+    /** The link of the page about Telegram that the user has seen or put off. A new link is offered again. */
+    var seenTelegram by Text()
 
     private class Text {
         operator fun getValue(owner: Store, key: KProperty<*>): String = prefs.getString(key.name, "")!!

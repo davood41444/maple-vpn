@@ -56,6 +56,7 @@ class MapleVpnService : VpnService(), Platform {
         when (intent?.action) {
             STOP -> {
                 Store.wanted = false
+                Store.text = false
                 work.execute { shutDown() }
                 return START_NOT_STICKY
             }
@@ -81,11 +82,12 @@ class MapleVpnService : VpnService(), Platform {
         try {
             check(prepare(this) == null) { "permission" }
             check(Store.link.isNotEmpty()) { "link" }
+            if (Subscription.account.value?.text != true) Store.text = false // another link, or the panel has taken it away
             Vpn.starting()
             show()
             if (Mobile.profile().isEmpty()) Subscription.fetch()
             Mobile.stop()
-            Mobile.start(this, Store.link, Vpn.choice, Store.localSkip)
+            Mobile.start(this, Store.link, Vpn.choice, Store.localSkip, Store.text)
             Store.wanted = true
             Guard.set(this)
             changed()
@@ -135,9 +137,11 @@ class MapleVpnService : VpnService(), Platform {
     private suspend fun care() {
         var asked = 0L
         while (scope.isActive) {
-            delay(8_000)
-            if (!Mobile.running()) continue
-            Guard.set(this)
+            // with a dark screen nobody looks, and every look costs battery
+            val pause = if (power.isInteractive) 8_000L else if (Vpn.status.value.phase == Phase.On) 60_000L else 20_000L
+            delay(pause)
+            if (!Mobile.running() || Store.text) continue // on such a day nobody would answer
+            Guard.set(this, if (pause > 8_000) 150_000 else 20_000)
             val now = System.currentTimeMillis()
             val status = Vpn.refresh()
             try {
@@ -148,6 +152,7 @@ class MapleVpnService : VpnService(), Platform {
                     asked = now
                     Subscription.fetch()
                     Updates.check()
+                    Updates.prepare(open = Vpn.watched)
                 }
             } catch (e: Exception) {
                 if (e.message in Vpn.refused) Vpn.problem.value = e.message!!

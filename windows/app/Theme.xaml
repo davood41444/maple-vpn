@@ -1,17 +1,16 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <!-- The colours (Ground, Plate, Leaf, Vein, Live, Text, Soft) come from Look.cs and change with the connection. -->
+  <!-- The colours (Ground, Plate, Leaf and so on) come from Look.cs and change with the connection. -->
 
   <Style x:Key="Focus">
     <Setter Property="Control.Template">
       <Setter.Value>
         <ControlTemplate>
-          <Rectangle Margin="-3" RadiusX="19" RadiusY="19" Stroke="{DynamicResource Text}" StrokeThickness="2" />
+          <Rectangle Margin="-3" RadiusX="20" RadiusY="20" Stroke="{DynamicResource Text}" StrokeThickness="2" />
         </ControlTemplate>
       </Setter.Value>
     </Setter>
   </Style>
 
-  <!-- Rounded like the soft side of a leaf, tight at one corner like its stem. -->
   <Style x:Key="PlateButton" TargetType="Button">
     <Setter Property="Background" Value="{DynamicResource Plate}" />
     <Setter Property="Foreground" Value="{DynamicResource Text}" />
@@ -19,14 +18,15 @@
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Padding" Value="18,0" />
     <Setter Property="MinHeight" Value="46" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid x:Name="All" RenderTransformOrigin=".5,.5">
             <Grid.RenderTransform><ScaleTransform /></Grid.RenderTransform>
-            <Border Background="{TemplateBinding Background}" CornerRadius="17,17,17,5" />
-            <Border x:Name="Glow" Background="{TemplateBinding Foreground}" CornerRadius="17,17,17,5" Opacity="0" />
-            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Border Background="{TemplateBinding Background}" CornerRadius="18" />
+            <Border x:Name="Glow" Background="{TemplateBinding Foreground}" CornerRadius="18" Opacity="0" />
+            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value=".08" /></Trigger>
@@ -39,8 +39,14 @@
   </Style>
 
   <Style x:Key="InkButton" TargetType="Button" BasedOn="{StaticResource PlateButton}">
-    <Setter Property="Background" Value="{DynamicResource Text}" />
-    <Setter Property="Foreground" Value="{DynamicResource Ground}" />
+    <Setter Property="Background" Value="{DynamicResource Act}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+  </Style>
+
+  <!-- On a plate. -->
+  <Style x:Key="SunkButton" TargetType="Button" BasedOn="{StaticResource PlateButton}">
+    <Setter Property="Background" Value="{DynamicResource Sunk}" />
+    <Setter Property="MinHeight" Value="42" />
   </Style>
 
   <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource PlateButton}">
@@ -59,11 +65,11 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid>
-            <Border x:Name="Glow" Margin="-12,0" Background="{DynamicResource Plate}" CornerRadius="14" Opacity="0" />
+            <Border x:Name="Glow" Margin="-12,0" Background="{DynamicResource Text}" CornerRadius="14" Opacity="0" />
             <ContentPresenter />
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value=".7" /></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value=".06" /></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -124,9 +130,9 @@
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="Track" Property="Background" Value="{DynamicResource Text}" />
-              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Text}" />
-              <Setter TargetName="Thumb" Property="Fill" Value="{DynamicResource Ground}" />
+              <Setter TargetName="Track" Property="Background" Value="{DynamicResource Act}" />
+              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Act}" />
+              <Setter TargetName="Thumb" Property="Fill" Value="{DynamicResource Ink}" />
               <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
               <Setter TargetName="Thumb" Property="Width" Value="18" />
               <Setter TargetName="Thumb" Property="Height" Value="18" />
@@ -146,14 +152,14 @@
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
           <Grid MinHeight="38">
-            <Border x:Name="Back" Background="{DynamicResource Text}" CornerRadius="14,14,14,4" Opacity="0" />
+            <Border x:Name="Back" Background="{DynamicResource Act}" CornerRadius="15" Opacity="0" />
             <ContentPresenter Margin="12,0" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="Opacity" Value=".08" /></Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="Back" Property="Opacity" Value="1" />
-              <Setter Property="Foreground" Value="{DynamicResource Ground}" />
+              <Setter Property="Foreground" Value="{DynamicResource Ink}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -171,7 +177,7 @@
         <ControlTemplate TargetType="RadioButton">
           <Grid MinHeight="54">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
-            <Border x:Name="Glow" Grid.ColumnSpan="2" Margin="-12,0" Background="{DynamicResource Plate}" CornerRadius="14" Opacity="0" />
+            <Border x:Name="Glow" Grid.ColumnSpan="2" Margin="-12,0" Background="{DynamicResource Text}" CornerRadius="14" Opacity="0" />
             <Grid Width="20" Height="20" Margin="0,0,14,0" VerticalAlignment="Center">
               <Ellipse x:Name="Ring" Stroke="{DynamicResource Soft}" StrokeThickness="2" />
               <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{DynamicResource Text}" Opacity="0" />
@@ -179,7 +185,7 @@
             <ContentPresenter Grid.Column="1" VerticalAlignment="Center" />
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value=".7" /></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value=".06" /></Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="Dot" Property="Opacity" Value="1" />
               <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Text}" />
@@ -201,7 +207,7 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TextBox">
-          <Border x:Name="Box" Background="{DynamicResource Plate}" BorderBrush="Transparent" BorderThickness="2" CornerRadius="17,17,17,5" Padding="14,10">
+          <Border x:Name="Box" Background="{DynamicResource Plate}" BorderBrush="Transparent" BorderThickness="2" CornerRadius="18" Padding="14,10">
             <Grid>
               <TextBlock x:Name="Hint" Text="{TemplateBinding Tag}" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="2,0" IsHitTestVisible="False" Visibility="Collapsed" />
               <ScrollViewer x:Name="PART_ContentHost" />

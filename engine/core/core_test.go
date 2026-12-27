@@ -4,10 +4,12 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -201,4 +203,88 @@ func TestSecondCDNPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	Stop()
+}
+
+// The link for Telegram goes from the panel to the user interface, stays for the day without a panel, and is only ever a proxy.
+func TestTelegram(t *testing.T) {
+	const good = "tg://webproxy?server=notes.example.com&secret=dd0123456789abcdef0123456789abcdef"
+	for sent, want := range map[string]string{
+		good: good, "": "", "tg://resolve?domain=somebody": "", "https://example.com": "", good + "&x=1": "", good + "\n": "",
+		"calc.exe tg://webproxy?server=a.b&secret=0123456789abcdef0123456789abcdef": "",
+	} {
+		dir := t.TempDir()
+		body, _ := json.Marshal(map[string]any{"v": 1, "telegram": sent, "config": map[string]any{}})
+		p, err := accept(body)
+		if err != nil || p.Telegram != want {
+			t.Errorf("%q became %q, %v", sent, p.Telegram, err)
+			continue
+		}
+		if err = store(dir, "https://panel.example.com/s/x", p); err != nil {
+			t.Fatal(err)
+		}
+		if p, err = LoadProfile(dir); err != nil || p.Telegram != want {
+			t.Errorf("stored as %q, %v", p.Telegram, err)
+		}
+	}
+}
+
+const textProfile = `{"v":1,"name":"a","config":{"inbounds":[{"type":"mixed","tag":"in","listen":"127.0.0.1","listen_port":%d}],
+"outbounds":[{"type":"direct","tag":"direct"}]},"text":{"domain":"t.example.com","key":"%s","resolvers":["%s"],
+"door":{"type":"shadowsocks","server":"127.0.0.1","server_port":1,"method":"aes-128-gcm","password":"secret-of-the-door","log_file":"C:\\x"}}}`
+
+func TestTextMode(t *testing.T) {
+	key := strings.Repeat("ab", 32)
+	p, err := accept([]byte(fmt.Sprintf(textProfile, 0, key, "127.0.0.1:9")))
+	if err != nil || !p.HasText {
+		t.Fatal("the emergency mode is gone", err)
+	}
+	if b, _ := json.Marshal(p.Public()); strings.Contains(string(b), "secret-of-the-door") || strings.Contains(string(b), key) || !strings.Contains(string(b), `"has_text":true`) {
+		t.Error("the window hears too much or too little: ", string(b))
+	}
+	dir := t.TempDir()
+	b, _ := json.Marshal(p)
+	os.WriteFile(filepath.Join(dir, profileName), b, 0o600)
+	config, err := BuildConfig(dir, Choices{Text: true, LocalSkip: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(config, "log_file") {
+		t.Error("the door may write a file")
+	}
+	// the engine accepts it, says how it is, and ends cleanly while it is still looking for a way
+	if err = Start(dir, config, nil); err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Text  bool
+		State string
+	}
+	if json.Unmarshal([]byte(Status(true)), &s); !s.Text || s.State != "starting" {
+		t.Error(Status(true))
+	}
+	Recheck()
+	if err = Stop(); err != nil {
+		t.Error(err)
+	}
+	if !strings.Contains(Status(false), "off") {
+		t.Error(Status(false))
+	}
+	for _, bad := range []string{strings.Replace(string(b), "t.example.com", "t.example.com/x", 1), strings.Replace(string(b), key, "ab", 1), strings.Replace(string(b), `"shadowsocks"`, `"ssh"`, 1)} {
+		if p, err = accept([]byte(bad)); err != nil || p.Text != nil || p.HasText {
+			t.Error("accepted: ", bad)
+		}
+	}
+	if _, err = BuildConfig(dir, Choices{}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestHeavyNames(t *testing.T) {
+	heavy := regexp.MustCompile(heavyNames)
+	for name, want := range map[string]bool{"mmg.whatsapp.net": true, "media-fra3-1.cdn.whatsapp.net": true, "pps.whatsapp.net": true, "g.whatsapp.net": false,
+		"e1.whatsapp.net": false, "web.whatsapp.com": false, "chat.signal.org": false, "cdn2.signal.org": true, "sfu.voip.signal.org": true, "storage.signal.org": false} {
+		if heavy.MatchString(name) != want {
+			t.Error(name)
+		}
+	}
 }

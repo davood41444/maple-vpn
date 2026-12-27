@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,6 +54,7 @@ import org.maplevpn.app.Account
 import org.maplevpn.app.Apps
 import org.maplevpn.app.BuildConfig
 import org.maplevpn.app.PathInfo
+import org.maplevpn.app.LANGUAGES
 import org.maplevpn.app.Phase
 import org.maplevpn.app.Server
 import org.maplevpn.app.Servers
@@ -116,10 +118,14 @@ fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
     }
     Page(w.paths, mood, onBack) {
         val current = servers.firstOrNull { it.link == Store.link }
-        if (current != null) Setting(w.server, serverName(current, servers, w), mood, onServers) { Icon(Lines.open, null, Modifier.size(22.dp), mood.soft) }
-        Say(w.pathsHint, Type.body, mood.soft, Modifier.padding(top = 6.dp, bottom = 10.dp))
+        if (current != null) Card(mood) { Setting(w.server, serverName(current, servers, w), mood, onServers) { Icon(Lines.open, null, Modifier.size(22.dp), mood.soft) } }
+        if (status.text) { // there is only this one way
+            Say(w.textOn, Type.body, mood.text, Modifier.padding(top = 6.dp))
+            return@Page
+        }
+        Say(w.pathsHint, Type.body, mood.soft, Modifier.padding(top = 6.dp, bottom = 12.dp))
         if (families.isEmpty()) Say(w.pathsOff, Type.strong, mood.text)
-        else Column(Modifier.selectableGroup()) {
+        else Card(mood, Modifier.selectableGroup()) {
             Pick(chosen.isEmpty(), mood, { choose("") }) {
                 Say(w.automatic, Type.strong, mood.text)
                 Say(w.automaticPath, Type.small, mood.soft)
@@ -147,7 +153,6 @@ fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
             if (away && status.phase == Phase.On) Say(w.chosenAway, Type.body, mood.alert, Modifier.padding(top = 8.dp))
         }
         if (families.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
             Button(w.testAgain, mood.plate, mood.text, Modifier.fillMaxWidth()) { Mobile.recheck() }
         }
         val known = status.changes.filter { it.kind == "switch" || it.kind == "down" }
@@ -198,7 +203,7 @@ fun ServersPage(onBack: () -> Unit, onAdd: () -> Unit) {
     }
     Page(w.servers, mood, onBack) {
         Say(w.serversHint, Type.body, mood.soft, Modifier.padding(bottom = 10.dp))
-        Column(Modifier.selectableGroup()) {
+        Card(mood, Modifier.selectableGroup()) {
             for (server in servers) {
                 Pick(server.link == busy.ifEmpty { used }, mood, { use(server) }, {
                     if (server.link == busy) CircularProgressIndicator(Modifier.size(20.dp), mood.soft, 2.dp)
@@ -211,7 +216,7 @@ fun ServersPage(onBack: () -> Unit, onAdd: () -> Unit) {
         }
         if (problem.isNotEmpty()) Say(w.problem(problem), Type.body, mood.alert, Modifier.padding(top = 10.dp))
         if (servers.any { it.foreign }) Say(w.foreignWarning, Type.small, mood.soft, Modifier.padding(top = 12.dp))
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(4.dp))
         Button(w.addServer, mood.plate, mood.text, Modifier.fillMaxWidth(), Lines.add, onClick = onAdd)
     }
     leaving?.let { server ->
@@ -223,6 +228,34 @@ fun ServersPage(onBack: () -> Unit, onAdd: () -> Unit) {
             confirmButton = { Link(w.remove, mood.alert) { Servers.remove(server); leaving = null } },
             dismissButton = { Link(w.cancel, mood.soft) { leaving = null } },
         )
+    }
+}
+
+/** Hands Telegram a proxy of its own. [link] comes from the panel, not everybody has one. */
+@Composable
+fun TelegramPage(link: String, onBack: () -> Unit) {
+    val w = LocalWords.current
+    val mood = paper()
+    val context = LocalContext.current
+    var missing by remember { mutableStateOf(false) }
+    LaunchedEffect(link) { Store.seenTelegram = link }
+    Page(w.telegram, mood, onBack) {
+        Say(w.telegramText, Type.body, mood.text, Modifier.padding(bottom = 16.dp))
+        Card(mood) {
+            for ((i, step) in listOf(w.telegramStep1, w.telegramStep2, w.telegramStep3).withIndex()) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(14.dp)) {
+                    Say(w.number(i + 1), Type.strong, mood.used)
+                    Say(step, Type.body, mood.text, Modifier.weight(1f))
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Button(w.openTelegram, Teal, Color.White, Modifier.fillMaxWidth(), enabled = link.isNotEmpty()) {
+            missing = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure
+        }
+        if (missing) Say(w.telegramMissing, Type.body, mood.alert, Modifier.padding(top = 12.dp))
+        Say(w.telegramOld, Type.body, mood.soft, Modifier.padding(top = 14.dp))
+        Say(w.telegramOnly, Type.small, mood.soft, Modifier.padding(top = 12.dp))
     }
 }
 
@@ -262,7 +295,7 @@ fun ReportPage(onBack: () -> Unit) {
 
 @Composable
 fun SettingsPage(
-    account: Account?, onBack: () -> Unit, onLanguage: (String) -> Unit, onApps: () -> Unit, onServers: () -> Unit,
+    account: Account?, onBack: () -> Unit, onLanguage: (String) -> Unit, onApps: () -> Unit, onServers: () -> Unit, onTelegram: () -> Unit, text: Boolean, onText: (Boolean) -> Unit,
     batteryAllowed: Boolean, onBattery: () -> Unit, onUpdate: () -> Unit,
 ) {
     val w = LocalWords.current
@@ -275,60 +308,72 @@ fun SettingsPage(
     var local by remember { mutableStateOf(Store.localSkip) }
     var checking by remember { mutableStateOf("") }
     val outside by produceState(-1) { value = withContext(Dispatchers.IO) { Apps.outside(context).size } }
+    val further: @Composable RowScope.() -> Unit = { Icon(Lines.open, null, Modifier.size(22.dp), mood.soft) }
     Page(w.settings, mood, onBack) {
-        Say(w.language, Type.strong, mood.text, Modifier.padding(bottom = 8.dp))
-        Choice(listOf("fa" to "فارسی", "en" to "English"), Store.language, mood, onLanguage)
-        if (account != null && account.sites.size > 1) {
-            Say(w.exit, Type.strong, mood.text, Modifier.padding(top = 22.dp))
+        Card(mood) {
+            Say(w.language, Type.strong, mood.text, Modifier.padding(top = 6.dp, bottom = 8.dp))
+            Choice(LANGUAGES, Store.language, mood, Modifier.padding(bottom = 10.dp), onLanguage)
+        }
+        if (account != null && account.sites.size > 1) Card(mood) {
+            Say(w.exit, Type.strong, mood.text, Modifier.padding(top = 6.dp))
             Say(if (prefer.startsWith("path:")) w.exitPinned else w.exitHint, Type.small, mood.soft, Modifier.padding(bottom = 8.dp))
-            Choice(listOf("" to w.automatic) + account.sites.keys.sortedDescending().map { it to Subscription.siteName(it) }, prefer, mood) {
+            Choice(listOf("" to w.automatic) + account.sites.keys.sortedDescending().map { it to Subscription.siteName(it) }, prefer, mood, Modifier.padding(bottom = 10.dp)) {
                 prefer = it
                 Store.prefer = it
                 Vpn.choosePath("")
             }
         }
-        Spacer(Modifier.height(16.dp))
-        SwitchSetting(w.localSkip, w.localSkipHint, mood, local) {
-            local = it
-            Store.localSkip = it
-            Vpn.restart(context)
+        if (text || account?.text == true || !account?.telegram.isNullOrEmpty()) Card(mood) {
+            if (text || account?.text == true) SwitchSetting(w.textMode, w.textModeHint, mood, text, onText)
+            if (!account?.telegram.isNullOrEmpty()) Setting(w.telegram, w.telegramHint, mood, onTelegram, further)
         }
-        Setting(w.apps, if (outside < 0) null else w.appsCount(w.number(outside)), mood, onApps) { Icon(Lines.open, null, Modifier.size(22.dp), mood.soft) }
-        SwitchSetting(w.startWithPhone, w.startWithPhoneHint, mood, boot) {
-            boot = it
-            Store.startWithPhone = it
+        Card(mood) {
+            SwitchSetting(w.localSkip, w.localSkipHint, mood, local) {
+                local = it
+                Store.localSkip = it
+                Vpn.restart(context)
+            }
+            Setting(w.apps, if (outside < 0) null else w.appsCount(outside), mood, onApps, further)
+            SwitchSetting(w.startWithPhone, w.startWithPhoneHint, mood, boot) {
+                boot = it
+                Store.startWithPhone = it
+            }
+            Setting(w.background, w.backgroundHint, mood, if (batteryAllowed) null else onBattery) {
+                Say(if (batteryAllowed) w.allowed else w.allow, Type.strong, if (batteryAllowed) mood.soft else mood.used)
+            }
         }
-        Setting(w.background, w.backgroundHint, mood, if (batteryAllowed) null else onBattery) {
-            Say(if (batteryAllowed) w.allowed else w.allow, Type.strong, if (batteryAllowed) mood.soft else mood.text)
+        Card(mood) {
+            if (account != null) {
+                val quota = account.quota.takeIf { it > 0 }?.let(w::size)
+                if (account.foreign) Setting(w.subscription, (if (account.name.isEmpty()) "" else "\u2068${account.name}\u2069\n") + w.foreign, mood)
+                else Setting(w.subscription, "\u2068${account.name}\u2069 · ${w.usage(w.size(account.used), quota)}\n${w.until(account.expire.takeIf { it > 0 }?.let(w::date))}", mood)
+            }
+            Setting(w.servers, w.serversCount(servers.size), mood, onServers, further)
         }
-        if (account != null) {
-            val quota = account.quota.takeIf { it > 0 }?.let(w::size)
-            if (account.foreign) Setting(w.subscription, (if (account.name.isEmpty()) "" else "\u2068${account.name}\u2069\n") + w.foreign, mood)
-            else Setting(w.subscription, "\u2068${account.name}\u2069 · ${w.usage(w.size(account.used), quota)}\n${w.until(account.expire.takeIf { it > 0 }?.let(w::date))}", mood)
+        Card(mood) {
+            Setting(
+                "${w.version} ${w.release(BuildConfig.VERSION_NAME)}",
+                when (checking) {
+                    "" -> w.checkUpdate
+                    "busy" -> "…"
+                    "newest" -> w.upToDate
+                    else -> w.noAnswer
+                },
+                mood,
+                {
+                    checking = "busy"
+                    scope.launch {
+                        val answered = withContext(Dispatchers.IO) { Updates.check(now = true) }
+                        checking = if (!answered) "failed" else "newest"
+                        if (answered && Updates.offer.value != null) onUpdate()
+                    }
+                },
+            ) { if (checking == "busy") CircularProgressIndicator(Modifier.size(20.dp), mood.soft, 2.dp) }
+            Setting(w.source, w.sourceHint, mood, if (BuildConfig.SOURCE_URL.isEmpty()) null else ({
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.SOURCE_URL))) }
+            }))
         }
-        Setting(w.servers, w.serversCount(w.number(servers.size)), mood, onServers) { Icon(Lines.open, null, Modifier.size(22.dp), mood.soft) }
-        Setting(
-            "${w.version} ${w.release(BuildConfig.VERSION_NAME)}",
-            when (checking) {
-                "" -> w.checkUpdate
-                "busy" -> "…"
-                "newest" -> w.upToDate
-                else -> w.noAnswer
-            },
-            mood,
-            {
-                checking = "busy"
-                scope.launch {
-                    val answered = withContext(Dispatchers.IO) { Updates.check(now = true) }
-                    checking = if (!answered) "failed" else "newest"
-                    if (answered && Updates.offer.value != null) onUpdate()
-                }
-            },
-        ) { if (checking == "busy") CircularProgressIndicator(Modifier.size(20.dp), mood.soft, 2.dp) }
-        Setting(w.source, w.sourceHint, mood, if (BuildConfig.SOURCE_URL.isEmpty()) null else ({
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.SOURCE_URL))) }
-        }))
-        Say(w.designed, Type.small, mood.soft, Modifier.padding(top = 14.dp))
+        Say(w.designed, Type.small, mood.soft, Modifier.padding(top = 4.dp, start = 18.dp))
     }
 }
 

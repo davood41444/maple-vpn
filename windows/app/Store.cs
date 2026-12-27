@@ -17,14 +17,18 @@ namespace Maple
     class Store
     {
         public string Link = "";
-        public string Language = "";
+        public string Language = "";        // the one in use
+        public string Spoken = "";          // the one the user has chosen, "" = the one of Windows
         public List<Server> Servers = new List<Server>(); // every link the user has added; Link is the one in use
         public string Prefer = "";          // exit country, "" = automatic
         public string Pin = "";             // one path chosen by hand, "path:" and its name; counts more than the country
         public bool LocalSkip = true;       // Iranian sites around the VPN
         public bool StartWithWindows = true;
+        public bool Text;                   // the emergency mode for text messages; ends when the user disconnects or goes back to normal
         public string SeenNotice = "";
+        public string SeenTelegram = "";    // the link of the page about Telegram that the user has seen; a new one is offered again
         public bool TrayHintShown;
+        public string ToldUpdate = "";      // the new version of which a balloon has told
         public long UpdateChecked;
 
         public static string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Maple VPN");
@@ -38,11 +42,10 @@ namespace Maple
             catch (Exception) { }
             s = s ?? new Store();
             s.Servers = s.Servers ?? new List<Server>();
-            if (s.Language == "")
-            {
-                bool persian = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fa" || TimeZoneInfo.Local.Id == "Iran Standard Time";
-                s.Language = persian ? "fa" : "en";
-            }
+            // versions before 1.7 knew only two languages and wrote down which one they had taken
+            if (s.Spoken == "" && s.Language == "en" && Words.OfWindows() != "fa") s.Language = "";
+            if (s.Spoken != "") s.Language = s.Spoken;
+            else if (s.Language == "") s.Language = Words.OfWindows();
             return s;
         }
 

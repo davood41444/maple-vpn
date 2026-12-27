@@ -45,6 +45,9 @@ type Options struct {
 	Prefer    string        `json:"prefer,omitempty"`     // a site to favour, or the path that the user chose
 	StateFile string        `json:"state_file,omitempty"` // remembers the last good path for Wi-Fi and for mobile data
 	PingHosts []string      `json:"ping_hosts,omitempty"` // public pages without content: is an exit online?
+
+	// Some websites refuse the address of one of our servers. Site -> names that had better leave there.
+	Via map[string][]string `json:"via,omitempty"`
 }
 
 const (
@@ -294,6 +297,7 @@ func (s *Smart) DialContext(ctx context.Context, network string, destination M.S
 	if err != nil {
 		return nil, err
 	}
+	p = s.via(p, destination)
 	if N.NetworkName(network) == N.NetworkUDP {
 		conn, err := p.out.DialContext(ctx, network, destination)
 		if err != nil {

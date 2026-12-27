@@ -117,6 +117,13 @@ namespace Maple
             d.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize)); // the whole square can be clicked
             d.PushTransform(new TranslateTransform((ActualWidth - 200 * k) / 2, (ActualHeight - 200 * k) / 2));
             d.PushTransform(new ScaleTransform(k, k));
+            foreach (double r in new[] { 100.0, 84.0 }) // the leaf lies on a soft disc
+            {
+                d.PushOpacity(.45);
+                d.DrawEllipse(look["Plate"], null, new Point(100, 100), r, r);
+                d.Pop();
+            }
+            d.PushTransform(new ScaleTransform(.74, .74, 100, 100));
             d.DrawGeometry(look["Leaf"], null, Body);
             double sweep = (double)GetValue(Sweep);
             for (int i = 0; i < Veins.Length; i++)
@@ -142,6 +149,7 @@ namespace Maple
                     Line(d, Stem.Piece(tail - vein.Length, head - vein.Length), null, 4.8, 1);
                 }
             }
+            d.Pop();
             d.Pop();
             d.Pop();
         }

@@ -30,6 +30,7 @@ type command struct {
 	Direct bool   `json:"direct"`
 	Cached bool   `json:"cached"` // "open": what is stored of the server will do
 	Local  bool   `json:"local"`  // Iranian sites around the VPN
+	Text   bool   `json:"text"`   // "start": the emergency mode
 	Tag    string `json:"tag"`    // comes back with the answer to "fetch" and "scan"
 	Pixels []byte `json:"pixels"` // a grey picture
 	Width  int    `json:"width"`
@@ -137,7 +138,7 @@ func (w *window) handle(c command) {
 			w.say(map[string]any{"ev": "started", "ok": true})
 			return
 		}
-		config, err := core.BuildConfig(c.Dir, core.Choices{Prefer: c.Prefer, LocalSkip: c.Local})
+		config, err := core.BuildConfig(c.Dir, core.Choices{Prefer: c.Prefer, LocalSkip: c.Local, Text: c.Text})
 		if err == nil {
 			err = core.Start(c.Dir, config, nil)
 		}
@@ -177,16 +178,14 @@ func (w *window) handle(c command) {
 			w.say(map[string]any{"ev": "profile", "ok": false, "error": err.Error(), "tag": c.Tag, "link": c.Link})
 			return
 		}
-		p.Config = nil
-		w.say(map[string]any{"ev": "profile", "ok": true, "changed": changed, "profile": p, "tag": c.Tag, "link": c.Link})
+		w.say(map[string]any{"ev": "profile", "ok": true, "changed": changed, "profile": p.Public(), "tag": c.Tag, "link": c.Link})
 	case "open": // another server
 		p, err := core.Open(c.Dir, c.Link, c.Cached)
 		if err != nil {
 			w.say(map[string]any{"ev": "opened", "ok": false, "error": err.Error(), "link": c.Link})
 			return
 		}
-		p.Config = nil
-		w.say(map[string]any{"ev": "opened", "ok": true, "profile": p, "link": c.Link})
+		w.say(map[string]any{"ev": "opened", "ok": true, "profile": p.Public(), "link": c.Link})
 	case "forget":
 		core.Forget(c.Dir, c.Link)
 	case "profile": // the stored one
@@ -195,8 +194,7 @@ func (w *window) handle(c command) {
 			w.fail("stored", err)
 			return
 		}
-		p.Config = nil
-		w.say(map[string]any{"ev": "stored", "ok": true, "profile": p})
+		w.say(map[string]any{"ev": "stored", "ok": true, "profile": p.Public()})
 	case "report":
 		if err := core.Report(c.Dir, c.Link, c.Device, c.Note); err != nil {
 			w.fail("reported", err)

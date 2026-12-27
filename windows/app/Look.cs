@@ -19,13 +19,14 @@ namespace Maple
     /// </summary>
     class Look
     {
-        static readonly string[] Names = { "Ground", "Plate", "Leaf", "Vein", "Live", "Text", "Soft" };
-        static readonly string[] Paper = { "#E9EDEE", "#D9E0E2", "#B5432F", "#CF7360", "#FFFFFF", "#172124", "#56656A" };
-        static readonly string[] Amber = { "#F2B33D", "#E2A12A", "#DB9720", "#EBAF45", "#FFF4D6", "#2B1D03", "#573F0C" };
-        static readonly string[] Lake = { "#0C7C74", "#0A6A63", "#1B9389", "#43ABA2", "#FFD98A", "#FFFFFF", "#CDEBE7" };
-        static readonly string[] PaperNight = { "#172124", "#243237", "#A8402E", "#C4695A", "#FFFFFF", "#E9EDEE", "#9FAEB3" };
-        static readonly string[] AmberNight = { "#2E2108", "#43310E", "#8F6414", "#B9862A", "#FFE3A3", "#FFF1D2", "#D3B878" };
-        static readonly string[] LakeNight = { "#0A2F2C", "#11403C", "#125A54", "#2C7F77", "#FFD98A", "#ECF7F5", "#9CC7C1" };
+        // Ground and Deep are the two ends of the background; Sunk lies in a plate; Act and Ink are the one important button.
+        static readonly string[] Names = { "Ground", "Deep", "Plate", "Sunk", "Leaf", "Vein", "Live", "Text", "Soft", "Act", "Ink" };
+        static readonly string[] Paper = { "#F1F5F5", "#DCE5E6", "#FFFFFF", "#EAEFEF", "#BE4430", "#DB8070", "#FFFFFF", "#14201F", "#52625F", "#0C7C74", "#FFFFFF" };
+        static readonly string[] Amber = { "#F9C65C", "#EB9F25", "#4DFFFFFF", "#1C5A3A00", "#C98210", "#E5A83C", "#FFF8E2", "#2B1D03", "#523B09", "#2B1D03", "#FFF1D2" };
+        static readonly string[] Lake = { "#108A80", "#064F4B", "#24FFFFFF", "#26002422", "#2BA99D", "#66C6BC", "#FFD98A", "#FFFFFF", "#CDEBE7", "#FFFFFF", "#07564F" };
+        static readonly string[] PaperNight = { "#19262A", "#0E1618", "#243439", "#19262A", "#B04430", "#CC7362", "#FFFFFF", "#EAF0F0", "#9FB0B3", "#35B5A8", "#06211E" };
+        static readonly string[] AmberNight = { "#46320B", "#1F1603", "#1FFFFFFF", "#33000000", "#9C6E17", "#C5923A", "#FFE3A3", "#FFF1D2", "#D8BE82", "#FFE3A3", "#2B1D03" };
+        static readonly string[] LakeNight = { "#0C4540", "#051E1C", "#1AFFFFFF", "#33000000", "#17726A", "#3D9289", "#FFD98A", "#ECF7F5", "#A2CCC6", "#ECF7F5", "#0A2F2C" };
 
         readonly SolidColorBrush[] brushes = new SolidColorBrush[Names.Length];
         string[] shown;
@@ -40,6 +41,9 @@ namespace Maple
             }
         }
 
+        /// <summary>The background of the window, which gets darker towards the bottom.</summary>
+        public readonly LinearGradientBrush Back = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1), GradientStops = { new GradientStop(Colors.Transparent, 0), new GradientStop(Colors.Transparent, 1) } };
+
         public SolidColorBrush this[string name] => brushes[Array.IndexOf(Names, name)];
 
         public void Set(Phase phase)
@@ -53,6 +57,7 @@ namespace Maple
             {
                 var color = (Color)ColorConverter.ConvertFromString(to[i]);
                 Ease(brushes[i], color, shown == null || !Motion ? 0 : 650);
+                if (i < 2) Back.GradientStops[i].BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(color, TimeSpan.FromMilliseconds(shown == null || !Motion ? 0 : 650)) { EasingFunction = new CubicEase() });
             }
             shown = to;
         }
@@ -63,7 +68,10 @@ namespace Maple
         /// <summary>Windows can be told to show no animations.</summary>
         public static bool Motion => SystemParameters.ClientAreaAnimation;
 
-        public static readonly FontFamily Font = new FontFamily(new Uri("pack://application:,,,/"), "./fonts/#Vazirmatn");
+        static readonly FontFamily Own = new FontFamily(new Uri("pack://application:,,,/"), "./fonts/#Vazirmatn"), Windows = new FontFamily("Segoe UI, Microsoft YaHei UI");
+
+        /// <summary>Our own font has no Russian and no Chinese letters.</summary>
+        public static FontFamily Font(string language) => language == "ru" || language == "zh" ? Windows : Own;
     }
 
     /// <summary>The small parts that all pages are made of.</summary>
@@ -99,6 +107,8 @@ namespace Maple
                 case "scan": d = "M4.5,4.5 L9.5,4.5 L9.5,9.5 L4.5,9.5 Z M14.5,4.5 L19.5,4.5 L19.5,9.5 L14.5,9.5 Z M4.5,14.5 L9.5,14.5 L9.5,19.5 L4.5,19.5 Z M14.5,14.5 L14.5,16.5 M19.5,14.5 L19.5,19.5 L16.5,19.5"; break;
                 case "picture": d = "M6,4.5 L18,4.5 Q20,4.5 20,6.5 L20,17.5 Q20,19.5 18,19.5 L6,19.5 Q4,19.5 4,17.5 L4,6.5 Q4,4.5 6,4.5 Z M4.5,16.5 L9,11.5 L12.5,15 L15,12.5 L19.5,17 M15.5,8.5 L15.6,8.5"; break;
                 case "corners": d = "M2,6 L2,3.4 Q2,2 3.4,2 L6,2 M18,2 L20.6,2 Q22,2 22,3.4 L22,6 M22,18 L22,20.6 Q22,22 20.6,22 L18,22 M6,22 L3.4,22 Q2,22 2,20.6 L2,18"; break;
+                case "message": d = "M7,4.5 L17,4.5 Q20,4.5 20,7.5 L20,13 Q20,16 17,16 L12,16 L8,19.8 L8,16 L7,16 Q4,16 4,13 L4,7.5 Q4,4.5 7,4.5 Z M8.5,10.3 L15.5,10.3"; break;
+                case "plane": d = "M20,4.5 L3.8,11.2 L9.5,13.8 L12.5,19.8 Z M20,4.5 L9.5,13.8"; break;
                 case "add": d = "M12,5 L12,19 M5,12 L19,12"; break;
                 case "remove": d = "M5,7 L19,7 M9.5,7 L9.5,4.5 L14.5,4.5 L14.5,7 M7,7 L7.8,19.5 L16.2,19.5 L17,7"; break;
                 case "minimize": d = "M6,12 L18,12"; break;
@@ -137,7 +147,7 @@ namespace Maple
         /// <summary>A few choices side by side, one of them chosen.</summary>
         public static FrameworkElement Choice(FrameworkElement owner, (string key, string text)[] options, string chosen, Action<string> choose)
         {
-            var row = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(4) };
+            var row = new System.Windows.Controls.Primitives.UniformGrid { Columns = options.Length > 4 ? 3 : options.Length, Margin = new Thickness(4) };
             string group = Guid.NewGuid().ToString();
             foreach (var (key, text) in options)
             {
@@ -146,9 +156,33 @@ namespace Maple
                 r.Checked += (s, e) => choose(key);
                 row.Children.Add(r);
             }
-            var plate = new Border { Child = row, CornerRadius = new CornerRadius(17, 17, 17, 5) };
-            plate.SetResourceReference(Border.BackgroundProperty, "Plate");
+            var plate = new Border { Child = row, CornerRadius = new CornerRadius(18) };
+            plate.SetResourceReference(Border.BackgroundProperty, "Sunk");
             return plate;
+        }
+
+        /// <summary>Things that belong together, on a plate of their own.</summary>
+        public static Border Card(params UIElement[] parts)
+        {
+            var list = new StackPanel();
+            foreach (var part in parts) if (part != null) list.Children.Add(part);
+            var card = new Border { Child = list, CornerRadius = new CornerRadius(22), Padding = new Thickness(18, 9, 18, 9), Margin = new Thickness(0, 0, 0, 12) };
+            card.SetResourceReference(Border.BackgroundProperty, "Plate");
+            return card;
+        }
+
+        /// <summary>A way to another page: an icon with a word below it.</summary>
+        public static Button Door(FrameworkElement owner, string text, string icon, Action click)
+        {
+            var name = Say(text, 12.5, "medium", "").At(0, 5, 0, 0);
+            (name.TextAlignment, name.HorizontalAlignment, name.LineHeight) = (TextAlignment.Center, HorizontalAlignment.Center, 16);
+            var column = new StackPanel();
+            column.Children.Add(Icon(icon, 22));
+            column.Children.Add(name);
+            var b = new Button { Content = column, Style = (Style)owner.FindResource("LinkButton"), Padding = new Thickness(6, 10, 6, 9), VerticalContentAlignment = VerticalAlignment.Top };
+            AutomationProperties.SetName(b, text);
+            b.Click += (s, e) => click();
+            return b;
         }
 
         /// <summary>One line of a list from which one is chosen, with room for something at its end.</summary>

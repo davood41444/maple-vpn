@@ -28,6 +28,8 @@ android {
         buildConfigField("String", "SOURCE_URL", "\"${release.getProperty("source").orEmpty()}\"")
     }
 
+    sourceSets["main"].assets.srcDir("../../words") // the texts, the same ones as in the Windows app
+
     buildFeatures {
         compose = true
         buildConfig = true
