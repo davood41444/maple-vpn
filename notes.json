@@ -1,8 +1,8 @@
 {
-  "en": "New look, six languages, and an emergency mode for text messages when no path is open. Grok and Reddit open too. New versions now install with one tap, and the battery lasts longer.",
-  "fa": "ظاهر تازه، شش زبان، و «حالت اضطراری» برای پیام متنی وقتی هیچ مسیری باز نیست. Grok و Reddit هم باز می‌شوند. نسخه‌های بعدی با یک لمس نصب می‌شوند و باتری کمتر مصرف می‌شود.",
-  "az": "Yeni görünüş, altı dil və heç bir yol açıq olmayanda mətn mesajları üçün təcili rejim. Grok və Reddit də açılır. Yeni versiyalar bir toxunuşla quraşdırılır, batareya daha az işlənir.",
-  "tr": "Yeni görünüm, altı dil ve hiçbir yol açık değilken metin mesajları için acil durum modu. Grok ve Reddit de açılır. Yeni sürümler tek dokunuşla yüklenir, pil daha az tükenir.",
-  "ru": "Новый вид, шесть языков и экстренный режим для текстовых сообщений, когда все маршруты закрыты. Grok и Reddit тоже открываются. Новые версии ставятся одним нажатием, батарея расходуется меньше.",
-  "zh": "全新外观、六种语言，以及所有线路都不可用时发送文字消息的紧急模式。Grok 和 Reddit 也能打开。新版本点一下即可安装，并且更省电。"
+  "en": "On Android, updates now install even if you leave the app meanwhile. You can choose a path by hand before you connect.",
+  "fa": "به‌روزرسانی در اندروید حالا نصب می‌شود، حتی اگر وسط کار از برنامه بیرون بروید. قبل از اتصال هم می‌توانید مسیر را دستی انتخاب کنید.",
+  "az": "Android-də yeniləmə indi siz tətbiqdən çıxsanız belə quraşdırılır. Yolu qoşulmazdan əvvəl də özünüz seçə bilərsiniz.",
+  "tr": "Android'de güncelleme artık siz uygulamadan çıksanız bile yüklenir. Yolu bağlanmadan önce de elle seçebilirsiniz.",
+  "ru": "На Android обновление теперь устанавливается, даже если вы вышли из приложения. Маршрут можно выбрать вручную ещё до подключения.",
+  "zh": "在 Android 上，即使中途离开应用，更新现在也能安装。您还可以在连接之前手动选择线路。"
 }

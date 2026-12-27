@@ -100,6 +100,16 @@ class MainActivity : ComponentActivity() {
         Vpn.watched = true
     }
 
+    override fun onResume() {
+        super.onResume()
+        Updates.front(true)
+    }
+
+    override fun onPause() {
+        Updates.front(false)
+        super.onPause()
+    }
+
     override fun onStop() {
         Vpn.watched = false
         super.onStop()
@@ -321,6 +331,7 @@ private fun MainStrip(mood: Mood, account: Account?, resumed: Int, onUpdate: () 
     val progress by Updates.progress.collectAsState()
     val failed by Updates.problem.collectAsState()
     val loaded by Updates.loaded.collectAsState()
+    val quiet by Updates.quiet.collectAsState()
     var closed by remember { mutableIntStateOf(0) }
     val now = System.currentTimeMillis()
     val notice = account?.notice?.let { it[Store.language] ?: it["en"] }.orEmpty()
@@ -334,7 +345,7 @@ private fun MainStrip(mood: Mood, account: Account?, resumed: Int, onUpdate: () 
     when {
         // the hint comes with the download: later the message of Play Protect covers it
         progress in 0..100 -> Strip(w.updating(w.number(progress)) + "\n" + w.scanHint, mood, null, {})
-        progress > 100 -> Strip(w.installing + "\n" + w.scanHint, mood, null, {})
+        progress > 100 -> Strip(w.installing + "\n" + w.scanHint, mood, w.updateNow.takeIf { quiet }, onUpdate)
         status.text -> Strip(w.textOn, mood, w.normalMode, { onText(false) }, w.telegram.takeIf { stuck && telegram.isNotEmpty() }, onTelegram)
         stuck && account?.text == true -> Strip(w.textNow, mood, w.textMode, { onText(true) }, w.telegram.takeIf { telegram.isNotEmpty() }, onTelegram)
         stuck && telegram.isNotEmpty() -> Strip(w.telegramNow, mood, w.telegram, onTelegram) // an update would not arrive either

@@ -100,7 +100,9 @@ fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
             delay(1500)
         }
     }
-    val families = status.paths.groupBy { it.family }
+    val account by Subscription.account.collectAsState()
+    val paths = status.paths.ifEmpty { account?.paths.orEmpty() } // before connecting only the names are known
+    val families = paths.groupBy { it.family }
     val chosen = if (families.isEmpty() || pin in families) pin else ""
     fun choose(family: String) {
         pin = family
@@ -136,23 +138,24 @@ fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
                 Pick(chosen == family, mood, { choose(family) }, {
                     Column(horizontalAlignment = Alignment.End) {
                         val state = when {
+                            status.phase == Phase.Off -> ""
                             used -> w.inUse
                             chosen == family && !away -> w.trying
                             !best.alive -> if (status.phase == Phase.On) w.blocked else w.untested
                             best.resting -> w.slow
                             else -> w.ping(best.ping)
                         }
-                        Say(state, Type.strong, if (used) mood.used else if (best.alive || status.phase != Phase.On) mood.soft else mood.alert)
+                        if (state.isNotEmpty()) Say(state, Type.strong, if (used) mood.used else if (best.alive || status.phase != Phase.On) mood.soft else mood.alert)
                         if (used && best.speed >= 100) Say(w.fastest(w.speed(best.speed * 1000L)), Type.small, mood.soft)
                     }
                 }) {
-                    Say(describe(family, status.paths, w), Type.strong, mood.text)
+                    Say(describe(family, paths, w), Type.strong, mood.text)
                     Say(family, Type.small.copy(textDirection = TextDirection.Ltr), mood.soft)
                 }
             }
             if (away && status.phase == Phase.On) Say(w.chosenAway, Type.body, mood.alert, Modifier.padding(top = 8.dp))
         }
-        if (families.isNotEmpty()) {
+        if (status.phase != Phase.Off && families.isNotEmpty()) {
             Button(w.testAgain, mood.plate, mood.text, Modifier.fillMaxWidth()) { Mobile.recheck() }
         }
         val known = status.changes.filter { it.kind == "switch" || it.kind == "down" }
@@ -161,7 +164,7 @@ fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
             for (c in known.take(12)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), Arrangement.spacedBy(14.dp)) {
                     Say(w.clock(c.time), Type.body, mood.soft)
-                    Say(w.change(c, describe(c.from, status.paths, w), describe(c.to, status.paths, w)), Type.body, mood.text, Modifier.weight(1f))
+                    Say(w.change(c, describe(c.from, paths, w), describe(c.to, paths, w)), Type.body, mood.text, Modifier.weight(1f))
                 }
             }
         }
@@ -280,7 +283,7 @@ fun ReportPage(onBack: () -> Unit) {
             state = "sending"
             scope.launch {
                 state = withContext(Dispatchers.IO) {
-                    runCatching { Mobile.report(Store.link, Phone.describe(context), note) }.fold({ "sent" }, { "failed" })
+                    runCatching { Mobile.report(Store.link, Phone.describe(context), if (Store.installed.isEmpty()) note else note + "\n[update: " + Store.installed + "]") }.fold({ "sent" }, { "failed" })
                 }
                 if (state == "sent") {
                     delay(1400)

@@ -13,6 +13,8 @@ data class Account(
     val telegram: String,
     /** There is an emergency mode for text messages. */
     val text: Boolean,
+    /** The paths by name, for choosing one before connecting. Nothing is measured yet. */
+    val paths: List<PathInfo>,
 )
 
 /** The profile behind the user's link. All functions except [load] use the network: call them off the main thread. */
@@ -55,10 +57,12 @@ object Subscription {
     private fun parse(o: JSONObject): Account {
         fun texts(x: JSONObject?) = x?.keys()?.asSequence()?.associateWith { x.optString(it) } ?: emptyMap()
         val sites = o.optJSONObject("sites")
+        val paths = o.optJSONArray("paths")
         return Account(
             o.optString("name"), o.optLong("used"), o.optLong("quota"), o.optLong("expire"),
             sites?.keys()?.asSequence()?.associateWith { texts(sites.optJSONObject(it)) } ?: emptyMap(),
             texts(o.optJSONObject("notice")), o.optString("prefer"), o.optLong("fetched"), o.optBoolean("foreign"), o.optString("host"), o.optString("telegram"), o.optBoolean("has_text"),
+            List(paths?.length() ?: 0) { i -> paths!!.getJSONObject(i).let { PathInfo(it.optString("tag"), it.optString("site"), false, false, 0, 0, false) } },
         )
     }
 }

@@ -680,7 +680,10 @@ namespace Maple
             refresh();
         }
 
-        List<List<PathInfo>> Families() => paths.GroupBy(p => p.Family).Select(g => g.ToList()).ToList();
+        /// <summary>Before connecting only the names of the paths are known.</summary>
+        List<PathInfo> Known() => paths.Count > 0 ? paths : account.List("paths").Select(p => new PathInfo { Tag = p.Text("tag"), Site = p.Text("site") }).ToList();
+
+        List<List<PathInfo>> Families() => Known().GroupBy(p => p.Family).Select(g => g.ToList()).ToList();
 
         string SiteName(string key)
         {
@@ -692,8 +695,9 @@ namespace Maple
         /// <summary>"Canada 2": the site, with a number when it has several paths.</summary>
         string PathName(string tag)
         {
-            string family = tag.Split('~')[0], key = paths.FirstOrDefault(p => p.Tag == tag || p.Family == family)?.Site ?? "";
-            var same = paths.Where(p => p.Site == key).Select(p => p.Family).Distinct().ToList();
+            var known = Known();
+            string family = tag.Split('~')[0], key = known.FirstOrDefault(p => p.Tag == tag || p.Family == family)?.Site ?? "";
+            var same = known.Where(p => p.Site == key).Select(p => p.Family).Distinct().ToList();
             return SiteName(key) + (same.Count > 1 ? " " + w.Number(same.IndexOf(family) + 1) : "");
         }
 
@@ -858,7 +862,7 @@ namespace Maple
             var lines = new Dictionary<string, (RadioButton button, TextBlock state, TextBlock speed)>();
             refresh = () =>
             {
-                again.Visibility = paths.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+                again.Visibility = paths.Count == 0 || phase == Phase.Off ? Visibility.Collapsed : Visibility.Visible;
                 var families = Families();
                 // The lines stay while their numbers change: somebody may be about to click one.
                 string names = string.Join(" ", families.Select(f => f[0].Family + PathName(f[0].Tag)));
@@ -894,7 +898,7 @@ namespace Maple
                     bool mine = chosen == best.Family;
                     Ui.Mark(line, mine);
                     if (mine && !best.Active) missing = !waiting;
-                    state.Text = best.Active ? w.InUse : mine && waiting ? w.Trying : !best.Alive ? phase == Phase.On ? w.Blocked : w.Untested : best.Resting ? w.Slow : w.Ping(best.Ping);
+                    state.Text = phase == Phase.Off ? "" : best.Active ? w.InUse : mine && waiting ? w.Trying : !best.Alive ? phase == Phase.On ? w.Blocked : w.Untested : best.Resting ? w.Slow : w.Ping(best.Ping);
                     state.SetResourceReference(TextBlock.ForegroundProperty, best.Active ? "Text" : "Soft");
                     speed.Text = best.Active && best.Real >= 100 ? w.Fastest(w.Speed(best.Real * 1000)) : "";
                     speed.Visibility = speed.Text == "" ? Visibility.Collapsed : Visibility.Visible;

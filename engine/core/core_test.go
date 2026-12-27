@@ -228,6 +228,18 @@ func TestTelegram(t *testing.T) {
 	}
 }
 
+func TestPathNames(t *testing.T) {
+	p, err := accept([]byte(`{"v":1,"paths":[{"tag":"wrong"}],"config":{"outbounds":[{"type":"vless","tag":"a","uuid":"secret-id"},
+{"type":"smart","tag":"auto","paths":[{"tag":"a","site":"de","probe":"172.20.0.1:9480"},{"tag":"b~2","site":"ca"}]}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(p.Public())
+	if s := string(b); !strings.Contains(s, `"paths":[{"tag":"a","site":"de"},{"tag":"b~2","site":"ca"}]`) || strings.Contains(s, "secret-id") || strings.Contains(s, "probe") {
+		t.Error("the window hears too much or too little: ", s)
+	}
+}
+
 const textProfile = `{"v":1,"name":"a","config":{"inbounds":[{"type":"mixed","tag":"in","listen":"127.0.0.1","listen_port":%d}],
 "outbounds":[{"type":"direct","tag":"direct"}]},"text":{"domain":"t.example.com","key":"%s","resolvers":["%s"],
 "door":{"type":"shadowsocks","server":"127.0.0.1","server_port":1,"method":"aes-128-gcm","password":"secret-of-the-door","log_file":"C:\\x"}}}`

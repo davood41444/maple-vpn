@@ -44,6 +44,9 @@ object Store {
     /** One path chosen by hand, "path:" and its name. It counts more than the country. "" = automatic. */
     var pin by Text()
 
+    /** How the last installation of an update went, for the report. */
+    var installed by Text()
+
     /** Changes to the automatic list of apps that stay outside the VPN. */
     var appsOutside by Names()
     var appsInside by Names()

@@ -45,10 +45,13 @@ class Guard : BroadcastReceiver() {
 /** The system reports here how the installation of an update goes. */
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        if (intent.getIntExtra(Updates.SESSION, -1) != Updates.session) return // of an installation that was given up
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        Store.installed += " " + status + " " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty().take(200)
+        when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION ->
                 IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)?.let {
-                    context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    runCatching { Updates.ask(it) }.onFailure { Updates.failed("install") }
                 }
 
             PackageInstaller.STATUS_SUCCESS -> Unit // the new version takes over

@@ -8,8 +8,12 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import androidx.core.content.getSystemService
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +35,25 @@ object Updates {
     /** Percent of the running download, -1 = none, 101 = the phone is installing it. */
     val progress = MutableStateFlow(-1)
     val problem = MutableStateFlow("")
+
+    /** The phone has not finished the installation for a while: the button comes back, and takes the other way. */
+    val quiet = MutableStateFlow(false)
+    private val later = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var waiting: Job? = null
+
+    /** A page of the phone that has to be shown before it installs. Android drops it silently while the app is not open. */
+    @Volatile
+    private var question: Intent? = null
+    @Volatile
+    private var front = false
+
+    /** The running installation. An older one that was given up reports its end too. */
+    @Volatile
+    var session = -1
+    const val SESSION = "session"
+
+    /** The two ways to install: through this app, or by handing the file to the installer of the phone. */
+    private var byPhone = false
 
     /** The offered version is already on the phone. */
     val loaded = MutableStateFlow(false)
@@ -94,7 +117,11 @@ object Updates {
         else Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${App.self.packageName}"))
 
     suspend fun install() = withContext(Dispatchers.IO) {
-        if (progress.value >= 0) return@withContext
+        if (progress.value >= 0 && !quiet.value) return@withContext
+        byPhone = if (quiet.value || problem.value in setOf("stopped", "install")) !byPhone else false
+        quiet.value = false
+        question = null
+        session = -1
         problem.value = ""
         progress.value = 0
         try {
@@ -111,15 +138,66 @@ object Updates {
                     watch.cancel()
                 }
             }
-            progress.value = 101
-            Notice.updated(App.self)
-            commit(file)
         } catch (_: Exception) {
-            failed("download")
+            return@withContext failed("download")
+        }
+        progress.value = 101
+        Notice.updated(App.self)
+        patience(12_000)
+        Store.installed = if (byPhone) "phone" else "app"
+        App.self.packageManager.packageInstaller.run { mySessions.forEach { runCatching { abandonSession(it.sessionId) } } } // of the last try
+        try {
+            if (byPhone) ask(handOver(file)) else commit(file)
+        } catch (e: Exception) {
+            Store.installed += " " + e
+            failed("install")
         }
     }
 
+    private fun patience(ms: Long) {
+        waiting?.cancel()
+        waiting = later.launch {
+            delay(ms)
+            if (progress.value > 100) quiet.value = true
+        }
+    }
+
+    /**
+     * Shows a page of the phone now, or as soon as the app is in front again. It is kept in both cases: Android also drops
+     * it when the user leaves the app in the same moment, and says so to nobody.
+     */
+    fun ask(page: Intent) {
+        page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        Store.installed += if (front) " asked" else " later"
+        question = page.takeIf { !front || !byPhone } // the installer of the phone does not tell when the user says no
+        if (front) App.self.startActivity(page)
+        else offer.value?.let { Notice.update(App.self, it.version) }
+    }
+
+    /** The app came to the front or left it. Android shows pages of other apps for us only while it is there. */
+    fun front(now: Boolean) {
+        front = now
+        if (!now || progress.value <= 100) return
+        val page = question
+        question = null
+        patience(if (page == null) 3_000 else 12_000)
+        if (page != null) later.launch {
+            delay(700) // the answer to the question may be on its way
+            if (front && progress.value > 100 && (byPhone || App.self.packageManager.packageInstaller.getSessionInfo(session) != null)) {
+                Store.installed += " again"
+                runCatching { App.self.startActivity(page) }.onFailure { failed("install") }
+            }
+        }
+    }
+
+    private fun handOver(file: File) = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(FileProvider.getUriForFile(App.self, App.self.packageName + ".files", file), "application/vnd.android.package-archive")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
     fun failed(why: String) {
+        waiting?.cancel()
+        quiet.value = false
+        question = null
         progress.value = -1
         problem.value = why
     }
@@ -127,20 +205,20 @@ object Updates {
     private fun commit(file: File) {
         val app = App.self
         val installer = app.packageManager.packageInstaller
-        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(app.packageName)
         params.setSize(file.length())
         if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("maple.apk", 0, file.length()).use { out ->
+        session = id
+        installer.openSession(id).use { writer ->
+            writer.openWrite("maple.apk", 0, file.length()).use { out ->
                 file.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+                writer.fsync(out)
             }
             val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-            val result = PendingIntent.getBroadcast(app, id, Intent(app, InstallReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or mutable)
-            session.commit(result.intentSender)
+            val result = PendingIntent.getBroadcast(app, id, Intent(app, InstallReceiver::class.java).putExtra(SESSION, id), PendingIntent.FLAG_UPDATE_CURRENT or mutable)
+            writer.commit(result.intentSender)
         }
     }
 }

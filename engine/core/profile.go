@@ -34,8 +34,16 @@ type Profile struct {
 	HasText bool            `json:"has_text,omitempty"`
 	Foreign bool            `json:"foreign,omitempty"` // the servers of somebody else, see foreign.go
 	Config  json.RawMessage `json:"config,omitempty"`
-	Fetched int64           `json:"fetched"`
-	Host    string          `json:"host,omitempty"` // of somebody else's server, for those without a name
+	// Paths are the names in Config, for the windows only: the user can choose one before the first connection.
+	Paths   []PathName `json:"paths,omitempty"`
+	Fetched int64      `json:"fetched"`
+	Host    string     `json:"host,omitempty"` // of somebody else's server, for those without a name
+}
+
+// PathName is what a window may know about a path that has not been used yet.
+type PathName struct {
+	Tag  string `json:"tag"`
+	Site string `json:"site"`
 }
 
 const profileName = "profile.json"
@@ -137,8 +145,26 @@ func accept(body []byte) (*Profile, error) {
 // Public is what the window or the screen may know: everything but the access to the servers.
 func (p *Profile) Public() *Profile {
 	q := *p
+	q.Paths = pathNames(p.Config)
 	q.Config, q.Text = nil, nil
 	return &q
+}
+
+func pathNames(config json.RawMessage) []PathName {
+	var c struct {
+		Outbounds []struct {
+			Type  string     `json:"type"`
+			Paths []PathName `json:"paths"`
+		} `json:"outbounds"`
+	}
+	if json.Unmarshal(config, &c) == nil {
+		for _, o := range c.Outbounds {
+			if o.Type == "smart" {
+				return o.Paths
+			}
+		}
+	}
+	return nil
 }
 
 func compact(raw json.RawMessage) json.RawMessage {
