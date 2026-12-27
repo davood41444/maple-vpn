@@ -149,7 +149,6 @@ private fun Root(incoming: String, updating: MutableState<Boolean>, onTaken: () 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            resumed++
             if (Store.wanted && Vpn.refresh().phase == Phase.Off && Vpn.ready(context)) runCatching { Vpn.start(context) } // the phone had ended it
             launch(Dispatchers.IO) {
                 // usage, messages and new versions, when the app is opened
@@ -162,6 +161,15 @@ private fun Root(incoming: String, updating: MutableState<Boolean>, onTaken: () 
                 withContext(Dispatchers.Default) { Vpn.refresh() }
                 delay(1000 - System.currentTimeMillis() % 1000) // on the second, so that the clock never skips one
             }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        // Not STARTED: the phone asks some questions in a small window above the app, which never stops for them.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            resumed++
+            delay(1500) // some phones take a moment to note the answer
+            resumed++
         }
     }
 
@@ -263,7 +271,7 @@ private fun Root(incoming: String, updating: MutableState<Boolean>, onTaken: () 
                     account, { page = HOME }, ::language, { page = APPS }, { above = SETTINGS; page = SERVERS }, { above = SETTINGS; page = TELEGRAM },
                     status.text, ::text,
                     remember(resumed) { Phone.runsInBackground(context) },
-                    { runCatching { context.startActivity(Phone.askForBackground()) } }, ::update,
+                    { Phone.askForBackground(context) }, ::update,
                 )
 
                 else -> Welcome(offered, picture, ::language, { offered = ""; picture = null; page = SCAN }, if (Store.link.isEmpty()) null else ({ page = SERVERS })) {
@@ -359,7 +367,7 @@ private fun MainStrip(mood: Mood, account: Account?, resumed: Int, onUpdate: () 
             Strip(notice, mood, w.gotIt, { Store.seenNotice = notice; closed++ })
 
         asleep -> Strip(
-            w.battery, mood, w.allow, { runCatching { context.startActivity(Phone.askForBackground()) } },
+            w.battery, mood, w.allow, { Phone.askForBackground(context); Store.batteryLater = now; closed++ }, // whatever the answer is, the question was heard
             w.later, { Store.batteryLater = now; closed++ },
         )
 

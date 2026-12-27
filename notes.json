@@ -1,8 +1,8 @@
 {
-  "en": "On Android, updates now install even if you leave the app meanwhile. You can choose a path by hand before you connect.",
-  "fa": "به‌روزرسانی در اندروید حالا نصب می‌شود، حتی اگر وسط کار از برنامه بیرون بروید. قبل از اتصال هم می‌توانید مسیر را دستی انتخاب کنید.",
-  "az": "Android-də yeniləmə indi siz tətbiqdən çıxsanız belə quraşdırılır. Yolu qoşulmazdan əvvəl də özünüz seçə bilərsiniz.",
-  "tr": "Android'de güncelleme artık siz uygulamadan çıksanız bile yüklenir. Yolu bağlanmadan önce de elle seçebilirsiniz.",
-  "ru": "На Android обновление теперь устанавливается, даже если вы вышли из приложения. Маршрут можно выбрать вручную ещё до подключения.",
-  "zh": "在 Android 上，即使中途离开应用，更新现在也能安装。您还可以在连接之前手动选择线路。"
+  "en": "The message about running with the screen off now goes away after you tap Allow.",
+  "fa": "پیام «اجازه بدهید با صفحهٔ خاموش هم کار کند» حالا بعد از زدن «اجازه» کنار می‌رود.",
+  "az": "Ekran sönülü olanda işləmək haqqında mesaj icazə verdikdən sonra artıq yox olur.",
+  "tr": "Ekran kapalıyken çalışma mesajı, izin verdikten sonra artık kayboluyor.",
+  "ru": "Сообщение о работе с выключенным экраном теперь исчезает после разрешения.",
+  "zh": "点按允许后，关于熄屏运行的提示现在会消失。"
 }

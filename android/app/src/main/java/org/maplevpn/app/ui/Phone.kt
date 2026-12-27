@@ -21,5 +21,8 @@ object Phone {
         context.getSystemService<PowerManager>()?.isIgnoringBatteryOptimizations(context.packageName) ?: true
 
     @SuppressLint("BatteryLife") // a VPN that sleeps is a broken connection
-    fun askForBackground(): Intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:org.maplevpn.app"))
+    fun askForBackground(context: Context) {
+        runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:org.maplevpn.app"))) }
+            .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
+    }
 }
