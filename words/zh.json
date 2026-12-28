@@ -151,6 +151,7 @@
  "appsOne": "1 个应用",
  "appsCount": "{0} 个应用",
  "usage": "已用 {0}，共 {1}",
+ "usageTotal": "总用量：{0}",
  "usageFree": "已用 {0}",
  "until": "有效期至 {0}",
  "untilNone": "无到期日",

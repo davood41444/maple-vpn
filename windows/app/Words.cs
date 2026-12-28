@@ -97,6 +97,7 @@ namespace Maple
         public string Change(string kind, string why, string from, string to) =>
             Say("change." + (kind == "down" ? "down" : new[] { "chosen", "first", "faster", "slow" }.Contains(why) ? why : "lost"), from, to);
         public string ServersCount(int n) => n == 1 ? Say("serversOne") : Say("serversCount", Number(n));
+        public string Total(string used, string quota) => quota == null ? Say("usageTotal", used) : Say("usage", used, quota);
         public string Usage(string used, string quota) => quota == null ? Say("usageFree", used) : Say("usage", used, quota);
         public string Until(string date) => date == null ? Say("untilNone") : Say("until", date);
 

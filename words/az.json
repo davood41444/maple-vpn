@@ -151,6 +151,7 @@
  "appsOne": "1 tətbiq",
  "appsCount": "{0} tətbiq",
  "usage": "{1} həcmdən {0} istifadə olunub",
+ "usageTotal": "Ümumi istifadəniz: {0}",
  "usageFree": "{0} istifadə olunub",
  "until": "Son tarix: {0}",
  "untilNone": "Bitmə tarixi yoxdur",

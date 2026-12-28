@@ -100,7 +100,7 @@ fun Home(
             }
         } else {
             // without room for a large leaf, on a small phone or with large letters, the page scrolls
-            val short = maxHeight < (270 + 350 * LocalDensity.current.fontScale).dp
+            val short = maxHeight < (270 + 370 * LocalDensity.current.fontScale).dp
             Column(
                 Modifier.widthIn(max = 620.dp).align(Alignment.TopCenter).fillMaxSize().padding(horizontal = 20.dp)
                     .then(if (short) Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight) else Modifier),
@@ -186,6 +186,7 @@ fun isStuck(status: Status): Boolean {
 private fun Words(status: Status, problem: String, mood: Mood) {
     val w = LocalWords.current
     val stuck = isStuck(status)
+    val account by Subscription.account.collectAsState()
     val hint = when {
         status.phase == Phase.Off -> if (problem.isEmpty()) w.offHint else w.problem(problem)
         status.phase == Phase.On && status.text -> w.textMode
@@ -203,6 +204,10 @@ private fun Words(status: Status, problem: String, mood: Mood) {
     Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
         Say(if (stuck) w.stuck else w.title(status), Type.state.copy(textAlign = TextAlign.Center), mood.text)
         Say(hint, Type.body.copy(textAlign = TextAlign.Center), mood.soft, Modifier.padding(top = 2.dp).heightIn(min = 52.dp))
+        // what the panel has counted, on all devices and both servers together
+        account?.takeIf { !it.foreign && it.used > 0 }?.let { a ->
+            Say(w.total(w.size(a.used), a.quota.takeIf { it > 0 }?.let(w::size)), Type.small.copy(textAlign = TextAlign.Center), mood.soft)
+        }
     }
 }
 

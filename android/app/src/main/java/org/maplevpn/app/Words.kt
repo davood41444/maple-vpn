@@ -181,6 +181,7 @@ class Words private constructor(private val code: String) {
     fun serversCount(n: Int) = if (n == 1) say("serversOne") else say("serversCount", number(n))
     fun removeTitle(name: String) = say("removeTitle", name)
     fun appsCount(n: Int) = if (n == 0) say("appsNone") else if (n == 1) say("appsOne") else say("appsCount", number(n))
+    fun total(used: String, quota: String?) = if (quota == null) say("usageTotal", used) else say("usage", used, quota)
     fun usage(used: String, quota: String?) = if (quota == null) say("usageFree", used) else say("usage", used, quota)
     fun until(date: String?) = if (date == null) say("untilNone") else say("until", date)
 

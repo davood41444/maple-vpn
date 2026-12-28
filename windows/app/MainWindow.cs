@@ -478,7 +478,7 @@ namespace Maple
             if (store.Link == "" || (now - asked).TotalSeconds < 60) return;
             // Keeps the profile fresh. While no path works the servers may have moved: ask the panel around the VPN.
             bool lost = wanted && phase != Phase.On && !offline && (now - searchingSince).TotalSeconds > 8;
-            bool old = (phase == Phase.On || IsVisible) && Now - account.Number("fetched") > (IsVisible ? 1800 : 6 * 3600);
+            bool old = (phase == Phase.On || IsVisible) && Now - account.Number("fetched") > (IsVisible ? 600 : 6 * 3600);
             if (lost || old) { asked = now; Fetch(store.Link, "care", lost); }
         }
 
@@ -786,6 +786,7 @@ namespace Maple
             var state = Ui.Say("", 42, "black");
             state.LineHeight = 56;
             var hint = Ui.Say("", 16, "", "Soft").At(0, 4, 0, 0);
+            var total = Ui.Say("", 13.5, "", "Soft").At(0, 6, 0, 0); // what the panel has counted, on all devices and both servers together
             var strip = new Border { CornerRadius = new CornerRadius(22), Padding = new Thickness(18, 12, 10, 10), Margin = new Thickness(0, 0, 0, 16) };
             strip.SetResourceReference(Border.BackgroundProperty, "Plate");
             var label = Ui.Say("", 16.5, "bold", "");
@@ -802,7 +803,7 @@ namespace Maple
             string shownDoors = null;
 
             var column = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(30, 0, 44, 128) };
-            foreach (var e in new FrameworkElement[] { strip, state, hint, connect, dock }) column.Children.Add(e);
+            foreach (var e in new FrameworkElement[] { strip, state, hint, total, connect, dock }) column.Children.Add(e);
             var place = new Border { Child = column, RenderTransform = water.Lift };
 
             string shownStrip = null;
@@ -816,6 +817,9 @@ namespace Maple
                 hint.Text = phase == Phase.Off ? problem == "" ? w.OffHint : w.Problem(problem)
                     : phase == Phase.On && store.Text ? w.TextMode : phase == Phase.On ? w.Through(SiteName(site)) + (ping > 0 ? " · " + w.Ping(ping) : "") + (paths.Any(p => p.Active && store.Pin == "path:" + p.Family) ? " · " + w.ByHand : "")
                     : offline ? w.OfflineHint : Refused ? w.Problem(problem) : store.Text ? stuck ? w.TextStuck : w.TextStarting : stuck ? w.StuckHint : phase == Phase.Starting ? w.StartingHint : w.SearchingHint;
+                long used = account.Number("used"), quota = account.Number("quota");
+                total.Visibility = used > 0 && !account.Flag("foreign") ? Visibility.Visible : Visibility.Collapsed;
+                total.Text = w.Total(w.Size(used), quota > 0 ? w.Size(quota) : null);
                 var (text, action, click) = Strip();
                 strip.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
                 (state.FontSize, state.LineHeight) = text == null ? (42, 56) : (33, 46); // a long title has to leave room for the strip

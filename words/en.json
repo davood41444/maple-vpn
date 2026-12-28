@@ -151,6 +151,7 @@
  "appsOne": "1 app",
  "appsCount": "{0} apps",
  "usage": "{0} of {1} used",
+ "usageTotal": "Your total usage: {0}",
  "usageFree": "{0} used",
  "until": "Until {0}",
  "untilNone": "No end date",
