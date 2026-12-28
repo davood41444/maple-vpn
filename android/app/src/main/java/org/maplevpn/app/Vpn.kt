@@ -14,6 +14,8 @@ data class PathInfo(
     val tag: String, val site: String, val alive: Boolean, val active: Boolean,
     /** [speed]: the best real download of the last minutes, in KB/s. */
     val ping: Int, val speed: Int, val resting: Boolean,
+    /** It has been tried since the start. */
+    val tested: Boolean = true,
 ) {
     /** The same server reached over another address is the same path to the user. */
     val family get() = tag.substringBefore('~')
@@ -85,7 +87,6 @@ object Vpn {
     }
 
     private fun parse(o: JSONObject, withChanges: Boolean, before: Status): Status {
-        val paths = o.optJSONArray("paths")
         val events = o.optJSONArray("events")
         val net = o.optString("net")
         return Status(
@@ -102,16 +103,21 @@ object Vpn {
             up = o.optLong("up"),
             offline = net == "none",
             text = o.optBoolean("text"),
-            paths = List(paths?.length() ?: 0) { i ->
-                val p = paths!!.getJSONObject(i)
-                PathInfo(p.getString("tag"), p.optString("site"), p.optBoolean("alive"), p.optBoolean("active"), p.optInt("ping"), p.optInt("real"), p.optBoolean("rest"))
-            },
+            paths = paths(o),
             changes = if (!withChanges) before.changes else List(events?.length() ?: 0) { i ->
                 val e = events!!.getJSONObject(i)
                 Change(e.optLong("t"), e.optString("k"), e.optString("from"), e.optString("to"), e.optString("why"))
             }.reversed(),
             time = System.currentTimeMillis() / 1000,
         )
+    }
+
+    fun paths(o: JSONObject): List<PathInfo> {
+        val a = o.optJSONArray("paths")
+        return List(a?.length() ?: 0) { i ->
+            val p = a!!.getJSONObject(i)
+            PathInfo(p.getString("tag"), p.optString("site"), p.optBoolean("alive"), p.optBoolean("active"), p.optInt("ping"), p.optInt("real"), p.optBoolean("rest"), p.optLong("seen") > 0)
+        }
     }
 
     /** Null when the user has already allowed this app to be the VPN. */
@@ -124,9 +130,15 @@ object Vpn {
         ContextCompat.startForegroundService(context, Intent(context, MapleVpnService::class.java).setAction(MapleVpnService.START))
     }
 
-    fun stop(context: Context) {
+    /** The user ends the connection. A path chosen by hand was for this one; a country stays chosen. */
+    fun release() {
         Store.wanted = false
         Store.text = false
+        if (status.value.phase == Phase.On || status.value.phase == Phase.Searching) Store.pin = ""
+    }
+
+    fun stop(context: Context) {
+        release()
         if (Mobile.running() || status.value.phase != Phase.Off) {
             context.startService(Intent(context, MapleVpnService::class.java).setAction(MapleVpnService.STOP))
         }

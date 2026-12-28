@@ -154,8 +154,11 @@ private fun Root(incoming: String, updating: MutableState<Boolean>, onTaken: () 
                 // usage, messages and new versions, when the app is opened
                 val age = System.currentTimeMillis() / 1000 - (Subscription.account.value?.fetched ?: 0)
                 if (Store.link.isNotEmpty() && age > 1800) runCatching { Subscription.fetch() }
-                Updates.check()
-                Updates.prepare(open = true)
+                while (true) { // the app may stay open for a long time, and the first question may come before the connection
+                    val heard = Updates.check()
+                    Updates.prepare(open = true)
+                    delay(if (heard) 600_000 else 60_000)
+                }
             }
             while (true) {
                 withContext(Dispatchers.Default) { Vpn.refresh() }

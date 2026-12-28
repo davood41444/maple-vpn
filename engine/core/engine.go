@@ -49,7 +49,20 @@ func Start(dir, config string, extend func(context.Context) context.Context) err
 	if engine != nil {
 		return errors.New("already running")
 	}
+	connected.Store(true) // before StopTest: a test that begins now sees it
+	StopTest()
 	trimLog(dir)
+	instance, ctx, cancel, err := launch(dir, config, extend)
+	if err != nil {
+		connected.Store(false)
+		return err
+	}
+	engine = &Engine{box: instance, cancel: cancel, started: time.Now(),
+		pause: service.FromContext[pause.Manager](ctx), network: service.FromContext[adapter.NetworkManager](ctx)}
+	return nil
+}
+
+func launch(dir, config string, extend func(context.Context) context.Context) (*box.Box, context.Context, context.CancelFunc, error) {
 	ctx := filemanager.WithDefault(context.Background(), dir, filepath.Join(dir, "tmp"), os.Getuid(), os.Getgid())
 	ctx = registries(ctx)
 	ctx = service.ContextWith[deprecated.Manager](ctx, deprecated.NewStderrManager(log.StdLogger()))
@@ -60,21 +73,19 @@ func Start(dir, config string, extend func(context.Context) context.Context) err
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(config))
 	if err != nil {
 		cancel()
-		return err
+		return nil, nil, nil, err
 	}
 	instance, err := box.New(box.Options{Context: ctx, Options: options})
 	if err != nil {
 		cancel()
-		return err
+		return nil, nil, nil, err
 	}
 	if err = instance.Start(); err != nil {
 		cancel()
 		instance.Close()
-		return err
+		return nil, nil, nil, err
 	}
-	engine = &Engine{box: instance, cancel: cancel, started: time.Now(),
-		pause: service.FromContext[pause.Manager](ctx), network: service.FromContext[adapter.NetworkManager](ctx)}
-	return nil
+	return instance, ctx, cancel, nil
 }
 
 func Stop() error {
@@ -87,6 +98,7 @@ func Stop() error {
 	engine = nil
 	e.cancel()
 	err := e.box.Close()
+	connected.Store(false)
 	debug.FreeOSMemory()
 	return err
 }

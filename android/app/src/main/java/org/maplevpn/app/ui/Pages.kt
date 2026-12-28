@@ -61,6 +61,7 @@ import org.maplevpn.app.Servers
 import org.maplevpn.app.Status
 import org.maplevpn.app.Store
 import org.maplevpn.app.Subscription
+import org.maplevpn.app.Trial
 import org.maplevpn.app.Updates
 import org.maplevpn.app.Vpn
 import org.maplevpn.app.Words
@@ -92,7 +93,7 @@ private fun Pick(chosen: Boolean, mood: Mood, onChoose: () -> Unit, end: @Compos
 fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
     val w = LocalWords.current
     val mood = paper()
-    var pin by remember { mutableStateOf(Store.pin.removePrefix("path:")) }
+    var pin by remember(Store.pin) { mutableStateOf(Store.pin.removePrefix("path:")) } // a disconnect in the notification clears it
     val servers by Servers.list.collectAsState()
     LaunchedEffect(Unit) {
         while (true) {
@@ -101,7 +102,11 @@ fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
         }
     }
     val account by Subscription.account.collectAsState()
-    val paths = status.paths.ifEmpty { account?.paths.orEmpty() } // before connecting only the names are known
+    val trials by Trial.results.collectAsState()
+    val testing by Trial.running.collectAsState()
+    LaunchedEffect(Unit) { Trial.tidy() }
+    val trial = trials[Store.link].takeIf { status.phase == Phase.Off }
+    val paths = status.paths.ifEmpty { trial?.paths.orEmpty() }.ifEmpty { account?.paths.orEmpty() } // before the first test only the names are known
     val families = paths.groupBy { it.family }
     val chosen = if (families.isEmpty() || pin in families) pin else ""
     fun choose(family: String) {
@@ -126,6 +131,12 @@ fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
             return@Page
         }
         Say(w.pathsHint, Type.body, mood.soft, Modifier.padding(top = 6.dp, bottom = 12.dp))
+        if (status.phase == Phase.Off && Store.link.isNotEmpty()) { // above the list, which is longer than the screen
+            if (trial?.problem.orEmpty().isNotEmpty()) Say(w.problem(trial!!.problem), Type.body, mood.alert, Modifier.padding(vertical = 8.dp))
+            TestButton(if (trial == null) w.testPaths else w.testAgain, testing, mood) { Trial.start(listOf(Store.link), speed = true) }
+            if (account?.foreign != true) Say(w.testCost, Type.small, mood.soft, Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(12.dp))
+        }
         if (families.isEmpty()) Say(w.pathsOff, Type.strong, mood.text)
         else Card(mood, Modifier.selectableGroup()) {
             Pick(chosen.isEmpty(), mood, { choose("") }) {
@@ -133,11 +144,13 @@ fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
                 Say(w.automaticPath, Type.small, mood.soft)
             }
             for ((family, members) in families) {
-                val best = members.firstOrNull { it.active } ?: members.firstOrNull { it.alive } ?: members.first()
+                val best = members.firstOrNull { it.active } ?: members.filter { it.alive }.maxByOrNull { if (trial == null) 0 else it.speed } ?: members.first()
                 val used = members.any { it.active }
                 Pick(chosen == family, mood, { choose(family) }, {
                     Column(horizontalAlignment = Alignment.End) {
                         val state = when {
+                            trial != null && (trial.paths.isEmpty() || members.none { it.alive } && members.any { !it.tested }) -> if (trial.running) w.trying else ""
+                            trial != null -> if (!best.alive) w.blocked else if (best.resting) w.slow else w.ping(best.ping)
                             status.phase == Phase.Off -> ""
                             used -> w.inUse
                             chosen == family && !away -> w.trying
@@ -145,8 +158,8 @@ fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
                             best.resting -> w.slow
                             else -> w.ping(best.ping)
                         }
-                        if (state.isNotEmpty()) Say(state, Type.strong, if (used) mood.used else if (best.alive || status.phase != Phase.On) mood.soft else mood.alert)
-                        if (used && best.speed >= 100) Say(w.fastest(w.speed(best.speed * 1000L)), Type.small, mood.soft)
+                        if (state.isNotEmpty()) Say(state, Type.strong, if (used) mood.used else if (best.alive || status.phase != Phase.On && state != w.blocked) mood.soft else mood.alert)
+                        if (used && best.speed >= 100 || trial != null && best.alive && best.speed > 0) Say(w.fastest(w.speed(best.speed * 1000L)), Type.small, mood.soft)
                     }
                 }) {
                     Say(describe(family, paths, w), Type.strong, mood.text)
@@ -179,6 +192,10 @@ private fun serverName(server: Server, all: List<Server>, w: Words): String {
 }
 
 @Composable
+private fun TestButton(text: String, testing: Boolean, mood: Mood, onStart: () -> Unit) =
+    Button(if (testing) LocalWords.current.cancel else text, mood.plate, mood.text, Modifier.fillMaxWidth()) { if (testing) Trial.stop() else onStart() }
+
+@Composable
 fun ServersPage(onBack: () -> Unit, onAdd: () -> Unit) {
     val w = LocalWords.current
     val mood = paper()
@@ -189,6 +206,10 @@ fun ServersPage(onBack: () -> Unit, onAdd: () -> Unit) {
     var problem by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf("") }
     var leaving by remember { mutableStateOf<Server?>(null) }
+    val status by Vpn.status.collectAsState()
+    val trials by Trial.results.collectAsState()
+    val testing by Trial.running.collectAsState()
+    LaunchedEffect(Unit) { Trial.tidy() }
 
     fun use(server: Server) {
         if (busy.isNotEmpty() || server.link == Store.link) return
@@ -209,6 +230,12 @@ fun ServersPage(onBack: () -> Unit, onAdd: () -> Unit) {
         Card(mood, Modifier.selectableGroup()) {
             for (server in servers) {
                 Pick(server.link == busy.ifEmpty { used }, mood, { use(server) }, {
+                    val trial = trials[server.link].takeIf { status.phase == Phase.Off }
+                    val best = trial?.best
+                    if (trial != null) Say(
+                        if (best != null) w.ping(best.ping) else if (trial.running) w.trying else w.blocked,
+                        Type.strong, if (best != null || trial.running) mood.soft else mood.alert,
+                    )
                     if (server.link == busy) CircularProgressIndicator(Modifier.size(20.dp), mood.soft, 2.dp)
                     else if (Servers.removable(server)) IconButton(Lines.remove, w.remove, mood.soft) { leaving = server }
                 }) {
@@ -220,6 +247,9 @@ fun ServersPage(onBack: () -> Unit, onAdd: () -> Unit) {
         if (problem.isNotEmpty()) Say(w.problem(problem), Type.body, mood.alert, Modifier.padding(top = 10.dp))
         if (servers.any { it.foreign }) Say(w.foreignWarning, Type.small, mood.soft, Modifier.padding(top = 12.dp))
         Spacer(Modifier.height(4.dp))
+        if (status.phase == Phase.Off) TestButton(w.testServers, testing, mood) { Trial.start(servers.map { it.link }, speed = false) }
+        else Say(w.testOff, Type.small, mood.soft, Modifier.padding(vertical = 8.dp))
+        Spacer(Modifier.height(8.dp))
         Button(w.addServer, mood.plate, mood.text, Modifier.fillMaxWidth(), Lines.add, onClick = onAdd)
     }
     leaving?.let { server ->
@@ -305,7 +335,7 @@ fun SettingsPage(
     val mood = paper()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var prefer by remember { mutableStateOf(if (Store.pin.isEmpty()) Store.prefer else Store.pin) } // with a path chosen by hand no country is marked
+    var prefer by remember(Store.pin) { mutableStateOf(if (Store.pin.isEmpty()) Store.prefer else Store.pin) } // with a path chosen by hand no country is marked
     val servers by Servers.list.collectAsState()
     var boot by remember { mutableStateOf(Store.startWithPhone) }
     var local by remember { mutableStateOf(Store.localSkip) }

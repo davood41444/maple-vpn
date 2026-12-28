@@ -63,9 +63,12 @@ object Updates {
 
     private val abi = Build.SUPPORTED_ABIS.first { it in setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
 
-    /** Asks at most every six hours, unless the user wants to know now. False when the server did not answer. */
-    fun check(now: Boolean = false): Boolean {
-        if (!now && System.currentTimeMillis() - maxOf(Store.updateChecked, found) < 6 * 3600_000L) return true
+    /**
+     * Asks at most every half hour, unless the user wants to know now. The list is small, and a new version that is not
+     * offered for hours looks as if there were none. False when the server did not answer.
+     */
+    fun check(now: Boolean = false, every: Long = 1800_000L): Boolean {
+        if (!now && System.currentTimeMillis() - maxOf(Store.updateChecked, found) < every) return true
         val answer = try {
             Mobile.checkUpdate(abi)
         } catch (_: Exception) {

@@ -55,8 +55,7 @@ class MapleVpnService : VpnService(), Platform {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             STOP -> {
-                Store.wanted = false
-                Store.text = false
+                Vpn.release()
                 work.execute { shutDown() }
                 return START_NOT_STICKY
             }
@@ -136,6 +135,7 @@ class MapleVpnService : VpnService(), Platform {
      */
     private suspend fun care() {
         var asked = 0L
+        var looked = 0L
         while (scope.isActive) {
             // with a dark screen nobody looks, and every look costs battery
             val pause = if (power.isInteractive) 8_000L else if (Vpn.status.value.phase == Phase.On) 60_000L else 20_000L
@@ -151,7 +151,10 @@ class MapleVpnService : VpnService(), Platform {
                 } else if (status.phase == Phase.On && now / 1000 - (Subscription.account.value?.fetched ?: 0) > 6 * 3600 && now - asked > 600_000) {
                     asked = now
                     Subscription.fetch()
-                    Updates.check()
+                }
+                if (status.phase == Phase.On && !Vpn.watched && now - looked > 1800_000L) {
+                    looked = now
+                    Updates.check(every = 3 * 3600_000L)
                     Updates.prepare(open = Vpn.watched)
                 }
             } catch (e: Exception) {

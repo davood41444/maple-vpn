@@ -46,6 +46,8 @@ type Options struct {
 	StateFile string        `json:"state_file,omitempty"` // remembers the last good path for Wi-Fi and for mobile data
 	PingHosts []string      `json:"ping_hosts,omitempty"` // public pages without content: is an exit online?
 
+	Measure bool `json:"measure,omitempty"` // only Measure is called, no traffic comes: see measure.go
+
 	// Some websites refuse the address of one of our servers. Site -> names that had better leave there.
 	Via map[string][]string `json:"via,omitempty"`
 }
@@ -169,6 +171,9 @@ func (s *Smart) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 			s.paths = append(s.paths, &path{PathOptions: o, out: out})
 		}
 	case adapter.StartStateStarted:
+		if s.options.Measure {
+			return nil
+		}
 		ctx, cancel := context.WithCancel(s.ctx)
 		s.mu.Lock()
 		s.run = ctx
@@ -187,7 +192,7 @@ func (s *Smart) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 
 // InterfaceUpdated: Wi-Fi <-> mobile data, or a new Wi-Fi. What worked a moment ago may be blocked here.
 func (s *Smart) InterfaceUpdated(ctx context.Context) {
-	if s.pause != nil && (s.pause.IsDevicePaused() || s.pause.IsNetworkPaused()) {
+	if s.options.Measure || s.pause != nil && (s.pause.IsDevicePaused() || s.pause.IsNetworkPaused()) {
 		return
 	}
 	s.mu.Lock()

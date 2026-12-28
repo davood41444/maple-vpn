@@ -31,6 +31,7 @@ type command struct {
 	Cached bool   `json:"cached"` // "open": what is stored of the server will do
 	Local  bool   `json:"local"`  // Iranian sites around the VPN
 	Text   bool   `json:"text"`   // "start": the emergency mode
+	Speed  bool   `json:"speed"`  // "test": not only whether the paths answer
 	Tag    string `json:"tag"`    // comes back with the answer to "fetch" and "scan"
 	Pixels []byte `json:"pixels"` // a grey picture
 	Width  int    `json:"width"`
@@ -106,7 +107,7 @@ func talk(from io.Reader, w *window) {
 			c.Dir = w.dir
 		}
 		switch c.Cmd {
-		case "start", "stop", "prefer", "recheck", "forget": // in order
+		case "start", "stop", "prefer", "recheck", "forget", "stoptest": // in order
 			w.handle(c)
 		default:
 			go w.handle(c)
@@ -152,6 +153,19 @@ func (w *window) handle(c command) {
 		core.Stop()
 		core.Gone()
 		w.say(map[string]any{"ev": "stopped"})
+	case "test": // the paths of a server while the VPN is off; the answers come one by one, "done" is the last
+		tell := func(done bool, err error) {
+			answer := map[string]any{"ev": "test", "ok": err == nil, "done": done, "link": c.Link}
+			if err != nil {
+				answer["error"] = err.Error()
+			} else {
+				answer["status"] = json.RawMessage(core.TestStatus())
+			}
+			w.say(answer)
+		}
+		tell(true, core.Test(c.Dir, c.Link, c.Speed, nil, func() { tell(false, nil) }))
+	case "stoptest":
+		core.StopTest()
 	case "prefer":
 		core.Prefer(c.Prefer)
 	case "recheck":

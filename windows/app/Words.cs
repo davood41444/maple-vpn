@@ -72,7 +72,7 @@ namespace Maple
         public string Report, ReportTitle, ReportHint, ReportNote, Send, Sending, Sent, NotSent;
 
         // paths
-        public string Paths, PathsHint, InUse, Blocked, Slow, Untested, TestAgain, Changes;
+        public string Paths, PathsHint, InUse, Blocked, Slow, Untested, TestAgain, TestPaths, TestServers, TestCost, TestOff, Changes;
 
         // servers
         public string Servers, Server, ServersHint, OwnServer, ForeignServer, ForeignWarning, AddServer, AddHint, Remove, PathsOff, AutomaticPath, Trying, ByHand, ChosenAway, ExitPinned, RemoveSure;

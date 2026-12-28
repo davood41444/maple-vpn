@@ -154,6 +154,20 @@ func Status(events bool) (s string) {
 	return
 }
 
+// Test measures the paths of a server while the VPN is off, and returns when it is done. TestStatus tells the results so
+// far, in the form of Status. speed: also how fast they are, else only whether they answer.
+func Test(platform Platform, link string, speed bool) (err error) {
+	onGo(func() {
+		err = core.Test(dir, link, speed, func(ctx context.Context) context.Context {
+			return service.ContextWith[adapter.PlatformInterface](ctx, &platformInterface{app: platform})
+		}, nil)
+	})
+	return
+}
+
+func TestStatus() string { return core.TestStatus() }
+func StopTest()          { onGo(core.StopTest) }
+
 func Prefer(v string) { onGo(func() { core.Prefer(v) }) }
 func Recheck()        { onGo(core.Recheck) }
 func Sleep()          { onGo(core.Sleep) }

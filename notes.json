@@ -1,8 +1,8 @@
 {
-  "en": "The message about running with the screen off now goes away after you tap Allow.",
-  "fa": "پیام «اجازه بدهید با صفحهٔ خاموش هم کار کند» حالا بعد از زدن «اجازه» کنار می‌رود.",
-  "az": "Ekran sönülü olanda işləmək haqqında mesaj icazə verdikdən sonra artıq yox olur.",
-  "tr": "Ekran kapalıyken çalışma mesajı, izin verdikten sonra artık kayboluyor.",
-  "ru": "Сообщение о работе с выключенным экраном теперь исчезает после разрешения.",
-  "zh": "点按允许后，关于熄屏运行的提示现在会消失。"
+  "en": "Test the paths and servers before connecting. New versions are offered sooner. A path chosen by hand goes back to Automatic when you disconnect.",
+  "fa": "حالا می‌توانید مسیرها و سرورها را قبل از اتصال بسنجید. نسخه‌های تازه هم زودتر پیشنهاد می‌شوند. مسیر دستی هم بعد از قطع اتصال به «خودکار» برمی‌گردد.",
+  "az": "Yolları və serverləri qoşulmazdan əvvəl yoxlaya bilərsiniz. Yeni versiyalar daha tez təklif olunur. Əl ilə seçilmiş yol bağlantı kəsiləndə Avtomatikə qayıdır.",
+  "tr": "Yolları ve sunucuları bağlanmadan önce test edebilirsiniz. Yeni sürümler daha erken önerilir. Elle seçilen yol, bağlantı kesilince Otomatik'e döner.",
+  "ru": "Маршруты и серверы можно проверить до подключения. Новые версии предлагаются раньше. Маршрут, выбранный вручную, после отключения снова становится автоматическим.",
+  "zh": "现在可以在连接前测试线路和服务器，新版本也会更早提示。手动选择的线路在断开后会恢复为自动。"
 }

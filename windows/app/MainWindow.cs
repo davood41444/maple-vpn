@@ -27,7 +27,7 @@ namespace Maple
     class PathInfo
     {
         public string Tag, Site;
-        public bool Alive, Active, Resting;
+        public bool Alive, Active, Resting, Tested;
         public long Ping, Real; // Real: KB/s of the fastest real download lately
         public string Family => Tag.Split('~')[0]; // the same server over another address is the same path to the user
     }
@@ -132,6 +132,7 @@ namespace Maple
         void Start()
         {
             if (store.Text && !account.Flag("has_text")) { store.Text = false; store.Save(); } // another link, or the panel has taken it away
+            StopTest();
             if (testProxy > 0) UseProxy();
             engine.Send(new { cmd = "start", dir = Folder, link = store.Link, prefer = Prefer, local = store.LocalSkip, text = store.Text });
         }
@@ -174,7 +175,9 @@ namespace Maple
 
         void Toggle()
         {
-            if (phase == Phase.Off) Connect(); else Disconnect();
+            if (phase == Phase.Off) { Connect(); return; }
+            if (phase != Phase.Starting && store.Pin != "") { store.Pin = ""; store.Save(); } // a path chosen by hand was for this connection; a country stays chosen
+            Disconnect();
         }
 
         void Fetch(string link, string tag, bool direct = false) => engine.Send(new { cmd = "fetch", dir = Folder, link, tag, direct });
@@ -250,7 +253,12 @@ namespace Maple
                     if (ok) InstallUpdate(o.Text("path"));
                     else { updateState = "download"; Redraw(); }
                     break;
+                case "test":
+                    Tested(ok, o);
+                    break;
                 case "exit":
+                    testing.Clear();
+                    trials.Clear();
                     Died();
                     break;
                 case "unreachable":
@@ -262,6 +270,80 @@ namespace Maple
             }
         }
 
+        static List<PathInfo> PathsOf(Dictionary<string, object> s) => s.List("paths").Select(p => new PathInfo
+        {
+            Tag = p.Text("tag"), Site = p.Text("site"), Alive = p.Flag("alive"), Active = p.Flag("active"), Resting = p.Flag("rest"),
+            Ping = p.Number("ping"), Real = p.Number("real"), Tested = p.Number("seen") > 0,
+        }).ToList();
+
+        // ------------------------------------------------------------------------------------------ tests before connecting
+
+        /// <summary>What was measured of one server while the VPN was off.</summary>
+        class Trial
+        {
+            public List<PathInfo> Paths = new List<PathInfo>();
+            public bool Running = true;
+            public string Problem = "";
+            public DateTime At = DateTime.UtcNow;
+            public PathInfo Best => Paths.Where(p => p.Alive).OrderBy(p => p.Ping).FirstOrDefault();
+        }
+
+        readonly Dictionary<string, Trial> trials = new Dictionary<string, Trial>(); // by the link of the server
+        readonly Queue<string> testing = new Queue<string>(); // the first one is running
+
+        void Test(IEnumerable<string> links, bool speed)
+        {
+            if (testing.Count > 0) { StopTest(); return; }
+            if (phase != Phase.Off) return;
+            trials.Clear();
+            foreach (string link in links) { testing.Enqueue(link); trials[link] = new Trial(); }
+            testSpeed = speed;
+            NextTest();
+        }
+
+        bool testSpeed;
+
+        static void Rename(Button b, string text)
+        {
+            var face = ((StackPanel)b.Content).Children.OfType<TextBlock>().First();
+            if (face.Text == text) return;
+            face.Text = text;
+            AutomationProperties.SetName(b, text);
+        }
+
+        void NextTest()
+        {
+            if (testing.Count > 0) engine.Send(new { cmd = "test", dir = Folder, link = testing.Peek(), speed = testSpeed });
+            Redraw();
+        }
+
+        void StopTest()
+        {
+            if (testing.Count == 0) return;
+            testing.Clear();
+            foreach (string link in trials.Where(t => t.Value.Running).Select(t => t.Key).ToList()) trials.Remove(link);
+            engine.Tell(new { cmd = "stoptest" });
+            Redraw();
+        }
+
+        void Tested(bool ok, Dictionary<string, object> o)
+        {
+            if (testing.Count == 0 || testing.Peek() != o.Text("link") || o.Text("error") == "stopped") return; // it was ended
+            var t = trials[testing.Peek()];
+            if (ok) t.Paths = PathsOf(o.Object("status")); else (t.Paths, t.Problem) = (new List<PathInfo>(), o.Text("error"));
+            if (o.Flag("done"))
+            {
+                (t.Running, t.At) = (false, DateTime.UtcNow);
+                testing.Dequeue();
+                NextTest();
+            }
+            else Redraw();
+        }
+
+        /// <summary>What was measured long ago, perhaps in another network, helps nobody. Null while connected.</summary>
+        Trial TrialOf(string link) =>
+            phase == Phase.Off && trials.TryGetValue(link, out var t) && (t.Running || (DateTime.UtcNow - t.At).TotalMinutes < 10) ? t : null;
+
         void Read(Dictionary<string, object> s, long since)
         {
             string state = s.Text("state");
@@ -269,11 +351,7 @@ namespace Maple
             site = s.Text("site");
             ping = s.Number("ping");
             started = since;
-            paths = s.List("paths").Select(p => new PathInfo
-            {
-                Tag = p.Text("tag"), Site = p.Text("site"), Alive = p.Flag("alive"), Active = p.Flag("active"), Resting = p.Flag("rest"),
-                Ping = p.Number("ping"), Real = p.Number("real"),
-            }).ToList();
+            paths = PathsOf(s);
             long d = s.Number("down"), u = s.Number("up");
             double seconds = (DateTime.UtcNow - rateAt).TotalSeconds;
             if (d < down || u < up || seconds > 5) (downRate, upRate, down, up, rateAt) = (0, 0, d, u, DateTime.UtcNow);
@@ -391,7 +469,7 @@ namespace Maple
             if (IsVisible) Redraw();
             // A new version: asked soon after the window opens, connected or not. Without an answer again after five minutes.
             if (store.Link != "" && (phase == Phase.On || IsVisible) && !checking && updateState == "" && offer == null
-                && Now - store.UpdateChecked > (IsVisible ? 6 * 3600 : 86400) && (now - looked).TotalSeconds > 300)
+                && Now - store.UpdateChecked > (IsVisible ? 1800 : 3 * 3600) && (now - looked).TotalSeconds > 300)
             {
                 looked = now;
                 engine.Send(new { cmd = "check", dir = Folder });
@@ -681,7 +759,7 @@ namespace Maple
         }
 
         /// <summary>Before connecting only the names of the paths are known.</summary>
-        List<PathInfo> Known() => paths.Count > 0 ? paths : account.List("paths").Select(p => new PathInfo { Tag = p.Text("tag"), Site = p.Text("site") }).ToList();
+        List<PathInfo> Known() => paths.Count > 0 ? paths : TrialOf(store.Link)?.Paths.Count > 0 ? TrialOf(store.Link).Paths : account.List("paths").Select(p => new PathInfo { Tag = p.Text("tag"), Site = p.Text("site") }).ToList();
 
         List<List<PathInfo>> Families() => Known().GroupBy(p => p.Family).Select(g => g.ToList()).ToList();
 
@@ -850,6 +928,9 @@ namespace Maple
         {
             var rows = new StackPanel();
             var again = Ui.Button(this, w.TestAgain, () => engine.Tell(new { cmd = "recheck" }), "SunkButton").At(0, 8, 0, 9);
+            var test = Ui.Button(this, w.TestPaths, () => Test(new[] { store.Link }, true)).At(0, 0, 0, 6);
+            var cost = Ui.Say(w.TestCost, 12.5, "", "Soft").At(0, 0, 0, 12);
+            var failed = Ui.Say("", 14.5, "medium").At(0, 0, 0, 8);
             var away = Ui.Say(w.ChosenAway, 14.5, "medium").At(0, 8, 0, 0);
             var history = new StackPanel();
             var server = store.Servers.Find(x => x.Link == store.Link);
@@ -863,6 +944,13 @@ namespace Maple
             refresh = () =>
             {
                 again.Visibility = paths.Count == 0 || phase == Phase.Off ? Visibility.Collapsed : Visibility.Visible;
+                var trial = TrialOf(store.Link);
+                test.Visibility = phase == Phase.Off ? Visibility.Visible : Visibility.Collapsed;
+                cost.Visibility = phase == Phase.Off && !account.Flag("foreign") ? Visibility.Visible : Visibility.Collapsed;
+                string offer = testing.Count > 0 ? w.Cancel : trial == null ? w.TestPaths : w.TestAgain;
+                Rename(test, offer);
+                failed.Text = trial == null || trial.Problem == "" ? "" : w.Problem(trial.Problem);
+                failed.Visibility = failed.Text == "" ? Visibility.Collapsed : Visibility.Visible;
                 var families = Families();
                 // The lines stay while their numbers change: somebody may be about to click one.
                 string names = string.Join(" ", families.Select(f => f[0].Family + PathName(f[0].Tag)));
@@ -893,14 +981,15 @@ namespace Maple
                 bool waiting = (DateTime.UtcNow - pinned).TotalSeconds < 7, missing = false;
                 foreach (var family in families)
                 {
-                    var best = family.FirstOrDefault(p => p.Active) ?? family.FirstOrDefault(p => p.Alive) ?? family[0];
+                    var best = family.FirstOrDefault(p => p.Active) ?? family.Where(p => p.Alive).OrderByDescending(p => trial == null ? 0 : p.Real).FirstOrDefault() ?? family[0];
                     var (line, state, speed) = lines[best.Family];
                     bool mine = chosen == best.Family;
                     Ui.Mark(line, mine);
                     if (mine && !best.Active) missing = !waiting;
-                    state.Text = phase == Phase.Off ? "" : best.Active ? w.InUse : mine && waiting ? w.Trying : !best.Alive ? phase == Phase.On ? w.Blocked : w.Untested : best.Resting ? w.Slow : w.Ping(best.Ping);
+                    bool open = trial != null && (trial.Paths.Count == 0 || !best.Alive && family.Any(p => !p.Tested)); // no answer yet
+                    state.Text = open ? trial.Running ? w.Trying : "" : trial != null ? !best.Alive ? w.Blocked : best.Resting ? w.Slow : w.Ping(best.Ping) : phase == Phase.Off ? "" : best.Active ? w.InUse : mine && waiting ? w.Trying : !best.Alive ? phase == Phase.On ? w.Blocked : w.Untested : best.Resting ? w.Slow : w.Ping(best.Ping);
                     state.SetResourceReference(TextBlock.ForegroundProperty, best.Active ? "Text" : "Soft");
-                    speed.Text = best.Active && best.Real >= 100 ? w.Fastest(w.Speed(best.Real * 1000)) : "";
+                    speed.Text = best.Active && best.Real >= 100 || trial != null && best.Alive && best.Real > 0 ? w.Fastest(w.Speed(best.Real * 1000)) : "";
                     speed.Visibility = speed.Text == "" ? Visibility.Collapsed : Visibility.Visible;
                     AutomationProperties.SetHelpText(line, state.Text);
                 }
@@ -916,7 +1005,7 @@ namespace Maple
                     history.Children.Add(line);
                 }
             };
-            return Frame(w.Paths, true, server == null ? null : Ui.Card(top), Ui.Say(w.PathsHint, 14.5, "", "Soft").At(0, 0, 0, 12), Ui.Card(rows, away, again), history);
+            return Frame(w.Paths, true, server == null ? null : Ui.Card(top), Ui.Say(w.PathsHint, 14.5, "", "Soft").At(0, 0, 0, 12), failed, test, cost, Ui.Card(rows, away, again), history); // the test above the list, which is longer than the window
         }
 
         // ------------------------------------------------------------------------------------------ servers
@@ -936,6 +1025,7 @@ namespace Maple
             string failed = serverProblem;
             serverProblem = "";
             var rows = new StackPanel();
+            var states = new Dictionary<string, TextBlock>();
             foreach (var server in store.Servers)
             {
                 // the one in use stays, and so does the last subscription of our own: without its link the user could not come back
@@ -957,7 +1047,7 @@ namespace Maple
                     };
                     remove.LostKeyboardFocus += (s, e) => { if (sure) { sure = false; remove.Content = Ui.Icon("remove"); } };
                 }
-                var pick = Ui.Pick(this, ServerName(server), Ui.Lines(ServerName(server), server.Foreign ? w.ForeignServer : w.OwnServer), null, () =>
+                var pick = Ui.Pick(this, ServerName(server), Ui.Lines(ServerName(server), server.Foreign ? w.ForeignServer : w.OwnServer), states[server.Link] = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), FontSize = 15 }, () =>
                 {
                     if (opening != "" || server.Link == store.Link) { Go(Page.Servers); return; }
                     opening = server.Link;
@@ -974,6 +1064,22 @@ namespace Maple
             var content = new List<UIElement> { Ui.Say(w.ServersHint, 14.5, "", "Soft").At(0, 0, 0, 12), Ui.Card(rows) };
             if (failed != "") content.Add(Ui.Say(w.Problem(failed), 14.5, "medium").At(0, 8, 0, 0));
             if (store.Servers.Any(s => s.Foreign)) content.Add(Ui.Say(w.ForeignWarning, 12.5, "", "Soft").At(0, 10, 0, 0));
+            var test = Ui.Button(this, w.TestServers, () => Test(store.Servers.Select(s => s.Link), false)).At(0, 6, 0, 0);
+            var off = Ui.Say(w.TestOff, 12.5, "", "Soft").At(0, 8, 0, 4);
+            content.Add(test);
+            content.Add(off);
+            refresh = () =>
+            {
+                test.Visibility = phase == Phase.Off ? Visibility.Visible : Visibility.Collapsed;
+                off.Visibility = phase == Phase.Off ? Visibility.Collapsed : Visibility.Visible;
+                string offer = testing.Count > 0 ? w.Cancel : w.TestServers;
+                Rename(test, offer);
+                foreach (var s in states)
+                {
+                    var trial = TrialOf(s.Key);
+                    s.Value.Text = trial == null ? "" : trial.Best != null ? w.Ping(trial.Best.Ping) : trial.Running ? w.Trying : w.Blocked;
+                }
+            };
             content.Add(Ui.Button(this, w.AddServer, () => Go(Page.Link), icon: "add").At(0, 6, 0, 0));
             return Frame(w.Servers, true, content.ToArray());
         }

@@ -90,6 +90,10 @@ class Words private constructor(private val code: String) {
     val slow by Text
     val untested by Text
     val testAgain by Text
+    val testPaths by Text
+    val testServers by Text
+    val testCost by Text
+    val testOff by Text
     val changes by Text
 
     // servers
