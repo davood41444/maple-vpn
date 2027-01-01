@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -48,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -106,13 +109,16 @@ fun Home(
             }
         } else {
             // without room for a large leaf, on a small phone or with large letters, the page scrolls
-            val short = maxHeight < (270 + 370 * LocalDensity.current.fontScale).dp
+            // or a long message above it: the leaf must never lie on the message and its buttons
+            var message by remember { mutableIntStateOf(0) }
+            val longer = with(LocalDensity.current) { message.toDp() - 110.dp }.coerceAtLeast(0.dp)
+            val short = maxHeight < (270 + 370 * LocalDensity.current.fontScale).dp + longer
             Column(
                 Modifier.widthIn(max = 620.dp).align(Alignment.TopCenter).fillMaxSize().padding(horizontal = 20.dp)
                     .then(if (short) Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight) else Modifier),
             ) {
                 Bar(mood, onSettings, onUpdate)
-                strip(mood)
+                Box(Modifier.onSizeChanged { message = it.height }) { strip(mood) }
                 if (short) Spacer(Modifier.weight(1f))
                 Box((if (short) Modifier.height(180.dp) else Modifier.weight(1f)).fillMaxWidth(), Alignment.Center) {
                     leaf(Modifier.widthIn(max = 330.dp).padding(vertical = 8.dp))

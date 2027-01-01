@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
+import java.util.Calendar
 
 /** The permanent notification of the VPN. It changes when the path changes, not every second, to save the battery. */
 object Notice {
@@ -43,7 +44,8 @@ object Notice {
             .setSmallIcon(R.drawable.ic_leaf)
             .setColor(0xFF0C7C74.toInt())
             .setContentTitle(w.updateReady(w.release(version)))
-            .setContentText(if (Updates.loaded.value) w.updateLoaded else null)
+            .setContentText(w.updateImportant)
+            .setSilent(Calendar.getInstance().get(Calendar.HOUR_OF_DAY) !in 9..21) // it comes back every two hours
             .setContentIntent(go)
             .setAutoCancel(true)
             .addAction(0, w.updateNow, go)

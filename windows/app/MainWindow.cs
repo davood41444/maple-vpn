@@ -477,6 +477,7 @@ namespace Maple
             if (phase == Phase.On) water.Push(downRate);
             if (page == Page.Paths && IsVisible && phase != Phase.Off) engine.Tell(new { cmd = "details" });
             if (IsVisible) Redraw();
+            if (offer != null && updateState == "") Remind();
             // A new version: asked soon after the window opens, connected or not. Without an answer again after five minutes.
             if (store.Link != "" && (phase == Phase.On || IsVisible) && !checking && updateState == "" && offer == null
                 && Now - store.UpdateChecked > (IsVisible ? 1800 : 3 * 3600) && (now - looked).TotalSeconds > 300)
@@ -508,16 +509,22 @@ namespace Maple
         /// <summary>Fetches the new version before the user asks for it, so that one click is enough.</summary>
         void Prepare()
         {
-            string version = offer.Text("version");
             if (!loaded && !quiet)
             {
                 quiet = true;
                 engine.Send(new { cmd = "download", dir = Folder });
             }
-            if (IsVisible || store.ToldUpdate == version) return;
-            store.ToldUpdate = version;
+            Remind();
+        }
+
+        /// <summary>Again and again until it is installed, but not at night.</summary>
+        void Remind()
+        {
+            string version = offer.Text("version");
+            if (IsVisible || store.ToldUpdate == version && (Now - store.ToldUpdateAt < 2 * 3600 || DateTime.Now.Hour < 9 || DateTime.Now.Hour > 21)) return;
+            (store.ToldUpdate, store.ToldUpdateAt) = (version, Now);
             store.Save();
-            tray.ShowBalloonTip(8000, "Maple VPN", w.UpdateReady(w.Release(version)), Forms.ToolTipIcon.None);
+            tray.ShowBalloonTip(8000, "Maple VPN", w.UpdateReady(w.Release(version)) + "\n" + w.UpdateImportant, Forms.ToolTipIcon.None);
         }
 
         void Update()
@@ -896,8 +903,7 @@ namespace Maple
             if (telegram != "" && Stuck) return (w.TelegramNow, w.Telegram, open); // an update would not arrive either
             if (offer != null)
             {
-                string notes = Local(offer.Object("notes"));
-                return (w.UpdateReady(w.Release(offer.Text("version"))) + (notes == "" ? "" : "\n" + notes) + (loaded ? "\n" + w.UpdateLoaded : ""), w.UpdateNow, Update);
+                return (w.UpdateReady(w.Release(offer.Text("version"))) + "\n" + w.UpdateImportant + (loaded ? "\n" + w.UpdateLoaded : ""), w.UpdateNow, Update);
             }
             string notice = Local(account.Object("notice"));
             if (notice != "" && notice != store.SeenNotice) return (notice, w.GotIt, () => { store.SeenNotice = notice; store.Save(); Redraw(); });

@@ -8,6 +8,12 @@ root="${MAPLE_BUILD:?see README.md}"
 prop() { sed -n "s/^$1=//p" "$here/version.properties" | tr -d '\r'; }
 v="$(prop version)"
 out="$root/release/$v"
+# versions up to 1.12.0 show the notes above the leaf: a long text pushes their Update button under it
+python - "$here/notes.json" <<'PY'
+import json, sys
+long = [k for k, t in json.load(open(sys.argv[1], encoding="utf-8")).items() if len(t) > 90]
+if long: sys.exit("notes.json: at most 90 letters, too long in " + ", ".join(long))
+PY
 [ -f "$here/signing/signing.properties" ] || { echo "signing/ is missing: without the old keys phones refuse the update"; exit 1; }
 rm -rf "$out" && mkdir -p "$out"
 bash "$here/engine/build.sh" all

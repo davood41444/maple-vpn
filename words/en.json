@@ -164,6 +164,7 @@
  "perSecond": "/s",
  "millis": "ms",
  "updates": "New versions",
+ "updateImportant": "This update is important. Please install it now.",
  "updateLoaded": "It is already downloaded. The connection comes back by itself.",
  "telegramOnlyMode": "Telegram only",
  "offHint.pc": "Click Connect, or the leaf",

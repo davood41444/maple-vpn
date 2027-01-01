@@ -41,6 +41,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -227,6 +228,20 @@ private fun Root(incoming: String, updating: MutableState<Boolean>, onTaken: () 
 
     var asking by remember { mutableStateOf(false) } // whether to change to the emergency mode
 
+    // a new version: the question comes back every time the app is opened, until it is installed
+    val offer by Updates.offer.collectAsState()
+    val installing by Updates.progress.collectAsState()
+    var remind by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (Updates.progress.value < 0) remind = true
+            }
+        }
+    }
+
     fun language(new: String) {
         Store.language = new
         language = new
@@ -286,6 +301,18 @@ private fun Root(incoming: String, updating: MutableState<Boolean>, onTaken: () 
                     page = HOME
                 }
             }
+        }
+        val new = offer
+        if (new != null && remind && installing < 0 && home && !asking && !status.text && !isStuck(status)) {
+            val paper = paper()
+            AlertDialog(
+                onDismissRequest = { remind = false },
+                containerColor = paper.ground,
+                title = { Say(w.updateReady(w.release(new.version)), Type.figure, paper.text) },
+                text = { Say(w.updateImportant, Type.body, paper.soft) },
+                confirmButton = { Link(w.updateNow, paper.used) { remind = false; update() } },
+                dismissButton = { Link(w.later, paper.soft) { remind = false } },
+            )
         }
         if (asking) {
             val paper = paper()
@@ -362,8 +389,7 @@ private fun MainStrip(mood: Mood, account: Account?, resumed: Int, onUpdate: () 
         stuck && account?.text == true -> Strip(w.textNow, mood, w.textMode, { onText(true) }, w.telegram.takeIf { telegram.isNotEmpty() }, onTelegram)
         stuck && telegram.isNotEmpty() -> Strip(w.telegramNow, mood, w.telegram, onTelegram) // an update would not arrive either
         update != null -> {
-            val notes = update.notes[Store.language] ?: update.notes["en"].orEmpty()
-            val text = if (failed.isEmpty()) listOf(w.updateReady(w.release(update.version)), notes, if (loaded) w.updateLoaded else "").filter { it.isNotEmpty() }.joinToString("\n") else w.problem(failed)
+            val text = if (failed.isEmpty()) listOf(w.updateReady(w.release(update.version)), w.updateImportant, if (loaded) w.updateLoaded else "").filter { it.isNotEmpty() }.joinToString("\n") else w.problem(failed)
             Strip(text, mood, w.updateNow, onUpdate)
         }
 

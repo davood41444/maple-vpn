@@ -69,6 +69,7 @@ class Words private constructor(private val code: String) {
     val scanHint by Text
     val updates by Text
     val updateLoaded by Text
+    val updateImportant by Text
     val battery by Text
     val allow by Text
     val later by Text

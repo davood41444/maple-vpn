@@ -66,7 +66,7 @@ namespace Maple
         public string Welcome, WelcomeHint, Paste, Next, Checking, Scan, ScanText, Picture;
 
         // strips
-        public string UpdateNow, Installing, GotIt, UpdateLoaded;
+        public string UpdateNow, Installing, GotIt, UpdateLoaded, UpdateImportant;
 
         // report
         public string Report, ReportTitle, ReportHint, ReportNote, Send, Sending, Sent, NotSent;

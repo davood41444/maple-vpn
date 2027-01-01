@@ -28,6 +28,7 @@ namespace Maple
         public string SeenNotice = "";
         public string SeenTelegram = "";    // the link of the page about Telegram that the user has seen; a new one is offered again
         public bool TrayHintShown;
+        public long ToldUpdateAt;
         public string ToldUpdate = "";      // the new version of which a balloon has told
         public long UpdateChecked;
 

@@ -164,6 +164,7 @@
  "perSecond": "/s",
  "millis": "ms",
  "updates": "Yeni versiyalar",
+ "updateImportant": "Bu yeniləmə vacibdir. Zəhmət olmasa, indi quraşdırın.",
  "updateLoaded": "Artıq yüklənib. Bağlantı özü bərpa olunacaq.",
  "telegramOnlyMode": "Yalnız Telegram",
  "offHint.pc": "«Qoşul» düyməsinə və ya yarpağa klikləyin",

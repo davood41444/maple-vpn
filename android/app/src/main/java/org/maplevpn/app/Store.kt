@@ -58,6 +58,7 @@ object Store {
 
     /** The new version of which a notification has told. */
     var toldUpdate by Text()
+    var toldUpdateAt by Number()
 
     /** The link of the page about Telegram that the user has seen or put off. A new link is offered again. */
     var seenTelegram by Text()

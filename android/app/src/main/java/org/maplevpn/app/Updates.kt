@@ -99,8 +99,10 @@ object Updates {
         if (!loaded.value && unmetered()) one.withLock {
             loaded.value = runCatching { Mobile.downloadUpdate(abi, file.path) }.isSuccess
         }
-        if (!open && Store.toldUpdate != now.version) {
+        // again and again until it is installed: people who wait are left with paths that may be closed by then
+        if (!open && (Store.toldUpdate != now.version || System.currentTimeMillis() - Store.toldUpdateAt > 2 * 3600_000L)) {
             Store.toldUpdate = now.version
+            Store.toldUpdateAt = System.currentTimeMillis()
             Notice.update(App.self, now.version)
         }
     }

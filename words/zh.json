@@ -164,6 +164,7 @@
  "perSecond": "/秒",
  "millis": "毫秒",
  "updates": "新版本",
+ "updateImportant": "这是重要更新，请立即安装。",
  "updateLoaded": "已下载完成，安装后会自动恢复连接。",
  "telegramOnlyMode": "仅 Telegram",
  "offHint.pc": "点击“连接”或枫叶",
