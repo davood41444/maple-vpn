@@ -44,6 +44,9 @@ namespace Maple
 
         // the connection
         Phase phase = Phase.Off;
+        Phase face = Phase.Off;     // what the window shows: it is only green while the connection can be used
+        bool moving;                // connected, but the path is being changed at this moment
+        string kind = "";           // the protocol by its usual name, "home" for a bridge at somebody's home
         string problem = "", site = "";
         bool wanted, offline;
         long ping, started, down, up;
@@ -63,6 +66,7 @@ namespace Maple
         Page page, above = Page.Settings; // above: the page from which the servers or Telegram were opened
         readonly Grid root = new Grid();
         readonly Water water;
+        readonly Flag flag = new Flag();
         readonly Leaf leaf;
         Button leafButton;
         ContentControl pane;
@@ -92,7 +96,7 @@ namespace Maple
             SetResourceReference(ForegroundProperty, "Text");
             water = new Water(look) { VerticalAlignment = VerticalAlignment.Bottom };
             leaf = new Leaf(look);
-            look.Set(phase);
+            look.Set(face);
             Content = root;
 
             tray.Text = "Maple VPN";
@@ -348,7 +352,7 @@ namespace Maple
         {
             string state = s.Text("state");
             offline = s.Text("net") == "none";
-            site = s.Text("site");
+            (site, kind, moving) = (s.Text("site"), s.Text("kind"), s.Flag("moving"));
             ping = s.Number("ping");
             started = since;
             paths = PathsOf(s);
@@ -371,6 +375,7 @@ namespace Maple
         {
             string error = o.Text("error"), tag = o.Text("tag");
             if (o.Text("link") != store.Link) return; // the user has changed to another server meanwhile
+            bool renewed = account.Number("fetched") == 0; // the first settings after an update of the app
             if (ok)
             {
                 account = o.Object("profile");
@@ -382,7 +387,7 @@ namespace Maple
             {
                 if (wanted && phase == Phase.Starting) { if (ok) Start(); else Fail(error); }
             }
-            else if (ok && o.Flag("changed") && phase != Phase.On) Restart(); // the servers have moved
+            else if (ok && o.Flag("changed") && (phase != Phase.On || renewed)) Restart(); // the servers have moved
             else if (!ok && (error == "link" || error == "disabled")) problem = error;
             Redraw();
         }
@@ -455,7 +460,12 @@ namespace Maple
                 if (next == Phase.On && Refused) problem = ""; // it lets us in again
                 if (next == Phase.Off) { (offline, downRate, upRate, down, up) = (false, 0, 0, 0, 0); paths.Clear(); changes.Clear(); water.Clear(); }
                 phase = next;
-                look.Set(phase);
+            }
+            var now = phase == Phase.On && moving ? Phase.Searching : phase;
+            if (now != face)
+            {
+                face = now;
+                look.Set(face);
                 Tray();
             }
             Redraw();
@@ -489,7 +499,7 @@ namespace Maple
             if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(new Action(() => { if (wanted) engine.Tell(new { cmd = "recheck" }); }));
         }
 
-        void Preference(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(new Action(() => look.Set(phase)));
+        void Preference(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(new Action(() => look.Set(face)));
 
         // ------------------------------------------------------------------------------------------ updates
 
@@ -579,7 +589,7 @@ namespace Maple
 
         void Tray()
         {
-            string name = phase == Phase.Off ? "tray-off.ico" : phase == Phase.On ? "tray-on.ico" : "tray-wait.ico";
+            string name = face == Phase.Off ? "tray-off.ico" : face == Phase.On ? "tray-on.ico" : "tray-wait.ico";
             var old = tray.Icon;
             using (var s = typeof(MainWindow).Assembly.GetManifestResourceStream(name)) tray.Icon = new System.Drawing.Icon(s, Forms.SystemInformation.SmallIconSize);
             old?.Dispose();
@@ -624,7 +634,7 @@ namespace Maple
             AutomationProperties.SetName(version, ready ? w.UpdateNow : w.Version + " " + w.Release(Program.Version));
         }
 
-        string StateText => phase == Phase.Off ? w.Off : phase == Phase.On ? store.Text ? w.TextTitle : w.On : offline ? w.Offline : phase == Phase.Starting ? w.Starting : w.Searching;
+        string StateText => phase == Phase.Off ? w.Off : face == Phase.On ? store.Text ? w.TextTitle : w.On : offline ? w.Offline : phase == Phase.Starting ? w.Starting : w.Searching;
 
         // ------------------------------------------------------------------------------------------ the screen
 
@@ -638,6 +648,8 @@ namespace Maple
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(46) });
             root.RowDefinitions.Add(new RowDefinition());
 
+            Grid.SetRowSpan(flag, 2);
+            root.Children.Add(flag);
             Grid.SetRowSpan(water, 2);
             root.Children.Add(water);
 
@@ -746,10 +758,11 @@ namespace Maple
         {
             if (figures == null) return;
             var families = Families();
-            leaf.Show(phase, families.FindIndex(f => f.Any(p => p.Active)), families.Select(f => f.All(p => !p.Alive)).ToArray(), downRate + upRate > 1500);
+            leaf.Show(face, families.FindIndex(f => f.Any(p => p.Active)), families.Select(f => f.All(p => !p.Alive)).ToArray(), downRate + upRate > 1500);
             AutomationProperties.SetName(leafButton, (phase == Phase.Off ? w.Connect : w.Disconnect) + ". " + StateText);
             bool home = page == Page.Home && phase == Phase.On;
             water.Rise(home ? 1 : 0);
+            flag.Show(page == Page.Home && face == Phase.On && !store.Text ? site : "", w.Rtl);
             figureRow.Visibility = home ? Visibility.Visible : Visibility.Hidden;
             figures[0].Text = w.Speed((long)downRate);
             figures[1].Text = w.Speed((long)upRate);
@@ -785,6 +798,7 @@ namespace Maple
         {
             var state = Ui.Say("", 42, "black");
             state.LineHeight = 56;
+            var way = Ui.Say("", 17, "medium").At(0, 4, 0, 0);
             var hint = Ui.Say("", 16, "", "Soft").At(0, 4, 0, 0);
             var total = Ui.Say("", 13.5, "", "Soft").At(0, 6, 0, 0); // what the panel has counted, on all devices and both servers together
             var strip = new Border { CornerRadius = new CornerRadius(22), Padding = new Thickness(18, 12, 10, 10), Margin = new Thickness(0, 0, 0, 16) };
@@ -803,7 +817,7 @@ namespace Maple
             string shownDoors = null;
 
             var column = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(30, 0, 44, 128) };
-            foreach (var e in new FrameworkElement[] { strip, state, hint, total, connect, dock }) column.Children.Add(e);
+            foreach (var e in new FrameworkElement[] { strip, state, way, hint, total, connect, dock }) column.Children.Add(e);
             var place = new Border { Child = column, RenderTransform = water.Lift };
 
             string shownStrip = null;
@@ -814,9 +828,12 @@ namespace Maple
                 label.Text = phase == Phase.Off ? w.Connect : phase == Phase.On ? w.Disconnect : w.Cancel;
                 AutomationProperties.SetName(connect, label.Text);
                 connect.Style = (Style)FindResource(phase == Phase.Off ? "InkButton" : "PlateButton"); // it only calls for a click when there is something to do
+                bool connected = face == Phase.On && !store.Text;
+                way.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+                way.Text = connected ? w.Using(kind, SiteName(site)) : "";
                 hint.Text = phase == Phase.Off ? problem == "" ? w.OffHint : w.Problem(problem)
-                    : phase == Phase.On && store.Text ? w.TextMode : phase == Phase.On ? w.Through(SiteName(site)) + (ping > 0 ? " · " + w.Ping(ping) : "") + (paths.Any(p => p.Active && store.Pin == "path:" + p.Family) ? " · " + w.ByHand : "")
-                    : offline ? w.OfflineHint : Refused ? w.Problem(problem) : store.Text ? stuck ? w.TextStuck : w.TextStarting : stuck ? w.StuckHint : phase == Phase.Starting ? w.StartingHint : w.SearchingHint;
+                    : phase == Phase.On && store.Text ? w.TextMode : connected ? string.Join(" · ", new[] { ping > 0 ? w.Ping(ping) : "", paths.Any(p => p.Active && store.Pin == "path:" + p.Family) ? w.ByHand : "" }.Where(x => x != ""))
+                    : offline ? w.OfflineHint : phase == Phase.On ? w.MovingHint : Refused ? w.Problem(problem) : store.Text ? stuck ? w.TextStuck : w.TextStarting : stuck ? w.StuckHint : phase == Phase.Starting ? w.StartingHint : w.SearchingHint;
                 long used = account.Number("used"), quota = account.Number("quota");
                 total.Visibility = used > 0 && !account.Flag("foreign") ? Visibility.Visible : Visibility.Collapsed;
                 total.Text = w.Total(w.Size(used), quota > 0 ? w.Size(quota) : null);

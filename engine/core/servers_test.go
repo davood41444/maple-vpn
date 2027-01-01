@@ -113,3 +113,42 @@ func TestPresence(t *testing.T) {
 	Gone()
 	expect("not even that it is over", 3)
 }
+
+func TestSettingsAfterAnUpdate(t *testing.T) {
+	dir := t.TempDir()
+	link := "https://vpn.example/s/abcdefgh"
+	p, err := accept([]byte(`{"v":1,"name":"me","config":{"outbounds":[]}}`))
+	if err != nil || store(dir, link, p) != nil {
+		t.Fatal(err)
+	}
+	fetched := func() (int64, int64) {
+		p, err := LoadProfile(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Fetched, lastOf(dir, link).Fetched
+	}
+	if a, b := fetched(); a == 0 || b == 0 {
+		t.Fatal("old at once")
+	}
+	old := Version
+	defer func() { Version = old }()
+	Version = "99.0.0"
+	if a, b := fetched(); a != 0 || b != 0 {
+		t.Fatal("still fresh after an update")
+	}
+	if _, err = Open(dir, link, true); err != nil { // the app starts, which must not make it fresh
+		t.Fatal(err)
+	}
+	if a, b := fetched(); a != 0 || b != 0 {
+		t.Fatal("fresh without asking")
+	}
+	foreign := "ss://YWVzLTI1Ni1nY206c2VjcmV0@1.2.3.4:8388#One"
+	if _, err = Open(dir, foreign, true); err != nil {
+		t.Fatal(err)
+	}
+	Version = "100.0.0"
+	if a, _ := fetched(); a == 0 {
+		t.Fatal("there is nobody to ask")
+	}
+}

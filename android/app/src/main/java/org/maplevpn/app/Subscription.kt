@@ -39,8 +39,12 @@ object Subscription {
         Servers.keep(link, now)
     }
 
+    /** The first settings after an update of the app: they bring what it did not know before, so they are used at once. */
+    @Volatile var renewed = false
+
     /** Fails with a short code: link, disabled, network or server. True when the connection settings changed. */
     fun fetch(link: String = Store.link, direct: Boolean = false): Boolean {
+        val old = account.value?.fetched == 0L
         val answer = JSONObject(Mobile.fetch(link, direct))
         val now = parse(answer.getJSONObject("profile"))
         if (link != Store.link) return false // the user has changed to another server meanwhile
@@ -48,7 +52,9 @@ object Subscription {
         Servers.keep(link, now)
         if (Vpn.problem.value in Vpn.refused) Vpn.problem.value = ""
         if (Vpn.choice.isEmpty()) Mobile.prefer(now.prefer)
-        return answer.getBoolean("changed")
+        val changed = answer.getBoolean("changed")
+        if (changed && old) renewed = true
+        return changed
     }
 
     fun siteName(site: String, language: String = Store.language): String =

@@ -2,6 +2,7 @@ package smart
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -22,8 +23,10 @@ type PathStatus struct {
 }
 
 type Status struct {
-	State    string       `json:"state"` // starting, on, searching
+	State    string       `json:"state"`            // starting, on, searching
+	Moving   bool         `json:"moving,omitempty"` // on, but about to change to another path
 	Path     string       `json:"path,omitempty"`
+	Kind     string       `json:"kind,omitempty"` // the protocol of Path, for people. "home" is a bridge at somebody's home
 	Site     string       `json:"site,omitempty"`
 	Ping     int          `json:"ping,omitempty"`
 	Since    int64        `json:"since,omitempty"`
@@ -46,8 +49,10 @@ func (s *Smart) Status(events bool) Status {
 	if s.active != nil {
 		st.Path, st.Site, st.Since = s.active.Tag, s.active.Site, s.since.Unix()
 		st.Ping = int(s.active.rtt.Milliseconds())
+		st.Kind = s.kind(s.active)
 	}
 	now := s.ms()
+	st.Moving = s.state == "on" && (s.leaving > 0 || s.movedAt > 0 && now-s.movedAt < arriving && s.active.lastRx.Load() <= s.movedAt)
 	for _, p := range s.paths {
 		ps := PathStatus{Tag: p.Tag, Site: p.Site, Alive: p.alive, Closed: !p.alive && p.misses >= closedAfter, Active: p == s.active, Ping: int(p.rtt.Milliseconds()),
 			Rest: time.Now().Before(p.benched), Down: p.rx.Load(), Up: p.tx.Load()}
@@ -79,4 +84,53 @@ func StatusJSON(events bool) string {
 	}
 	b, _ := json.Marshal(s.Status(events))
 	return string(b)
+}
+
+// arriving: so many ms after a change the new path counts as in use even when nothing has come over it yet.
+const arriving = 1500
+
+// moving tells the user interface that the path in use is being left, +1, and that this is over, -1.
+func (s *Smart) moving(n int) {
+	s.mu.Lock()
+	s.leaving += n
+	s.mu.Unlock()
+	changed()
+}
+
+func (s *Smart) moves(f func()) {
+	s.moving(1)
+	defer s.moving(-1)
+	f()
+}
+
+var kinds = map[string]string{"vless": "VLESS", "vmess": "VMess", "trojan": "Trojan", "shadowsocks": "Shadowsocks", "hysteria2": "Hysteria2", "hysteria": "Hysteria",
+	"tuic": "TUIC", "anytls": "AnyTLS", "shadowtls": "ShadowTLS", "socks": "SOCKS", "http": "HTTP", "ssh": "SSH", "wireguard": "WireGuard", "xhttp": "VLESS"}
+
+// kind is what p uses, by the name that people know it by. Call with s.mu held.
+func (s *Smart) kind(p *path) string {
+	if s.manager != nil {
+		for _, name := range p.out.Dependencies() {
+			if line, loaded := s.manager.Outbound(name); loaded {
+				switch line.Type() {
+				case "warp":
+					return "WARP"
+				case "home":
+					return "home"
+				}
+			}
+		}
+	}
+	kind := p.out.Type()
+	if kind == "vless" || kind == "xhttp" {
+		if strings.Contains(p.Tag, "reality") {
+			return "Reality"
+		}
+		if strings.Contains(p.Tag, "cdn") {
+			return "Cloudflare"
+		}
+	}
+	if name, known := kinds[kind]; known {
+		return name
+	}
+	return kind
 }

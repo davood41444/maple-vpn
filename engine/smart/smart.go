@@ -109,9 +109,11 @@ type Smart struct {
 	active   *path
 	lost     *path // the active path before an outage
 	since    time.Time
+	movedAt  int64         // ms: when one path replaced another
 	ready    chan struct{} // closed as long as there is an active path
 	prefer   string
 	state    string // starting, on, searching
+	leaving  int    // checks that run because the path in use is not, or no longer, the right one
 	switches int
 	events   []Event
 	conns    map[*tracked]struct{}
@@ -123,6 +125,8 @@ type Smart struct {
 
 	wake    chan struct{}
 	parked  atomic.Bool
+	likely  *path // while none is in use: the one that was best last time
+	early   int   // headStarts on their way
 	lastUse atomic.Int64
 	probed  atomic.Int64 // bytes spent on tests
 }
@@ -313,11 +317,17 @@ func (s *Smart) pick(ctx context.Context) (*path, error) {
 
 func (s *Smart) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	s.touch()
+	early := s.ahead(ctx, network, destination)
 	p, err := s.pick(ctx)
 	if err != nil {
+		early.drop()
 		return nil, err
 	}
 	p = s.via(p, destination)
+	if early != nil && early.p == p {
+		return s.dialTCP(ctx, p, network, destination, early)
+	}
+	early.drop()
 	if N.NetworkName(network) == N.NetworkUDP {
 		conn, err := p.out.DialContext(ctx, network, destination)
 		if err != nil {
@@ -327,7 +337,49 @@ func (s *Smart) DialContext(ctx context.Context, network string, destination M.S
 	}
 	p, opened := s.share(p)
 	defer opened()
-	return s.dialTCP(ctx, p, network, destination)
+	return s.dialTCP(ctx, p, network, destination, nil)
+}
+
+// headStart is a connection that is being opened over the path that will probably be used, while that one is still being
+// asked whether it works. Nothing is sent over it before.
+type headStart struct {
+	p       *path
+	results chan attempt
+	cancel  context.CancelFunc
+}
+
+const headStarts = 4 // so many at a time
+
+// ahead begins with one while no path is in use yet. Nil otherwise.
+func (s *Smart) ahead(ctx context.Context, network string, destination M.Socksaddr) *headStart {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active != nil || s.likely == nil || s.early >= headStarts || N.NetworkName(network) != N.NetworkTCP {
+		return nil
+	}
+	s.early++
+	ctx, cancel := context.WithCancel(ctx)
+	h := &headStart{s.likely, make(chan attempt, 3), cancel}
+	go func() {
+		conn, err := h.p.out.DialContext(ctx, network, destination)
+		s.mu.Lock()
+		s.early--
+		s.mu.Unlock()
+		h.results <- attempt{h.p, conn, err, cancel}
+	}()
+	return h
+}
+
+func (h *headStart) drop() {
+	if h == nil {
+		return
+	}
+	h.cancel()
+	go func() {
+		if a := <-h.results; a.conn != nil {
+			a.conn.Close()
+		}
+	}()
 }
 
 type attempt struct {
@@ -338,9 +390,12 @@ type attempt struct {
 }
 
 // dialTCP opens the connection over p; when that fails or takes too long a second and a third path join in, and the
-// first one that is through wins.
-func (s *Smart) dialTCP(ctx context.Context, p *path, network string, destination M.Socksaddr) (net.Conn, error) {
+// first one that is through wins. early may be the first of them, already on its way.
+func (s *Smart) dialTCP(ctx context.Context, p *path, network string, destination M.Socksaddr, early *headStart) (net.Conn, error) {
 	results := make(chan attempt, 3)
+	if early != nil {
+		results = early.results
+	}
 	start := func(p *path) {
 		actx, cancel := context.WithCancel(ctx)
 		go func() {
@@ -351,7 +406,9 @@ func (s *Smart) dialTCP(ctx context.Context, p *path, network string, destinatio
 	s.mu.Lock()
 	patience := min(max(3*p.rtt+400*time.Millisecond, 900*time.Millisecond), 2500*time.Millisecond)
 	s.mu.Unlock()
-	start(p)
+	if early == nil {
+		start(p)
+	}
 	running, others := 1, []*path(nil)
 	next := func() bool {
 		if others == nil {
@@ -449,6 +506,8 @@ func (s *Smart) use(p *path, why string, cut bool, oldRate, newRate int) {
 	}
 	if old != nil && old != p {
 		s.switches++
+		s.movedAt = s.ms()
+		time.AfterFunc(arriving*time.Millisecond, changed)
 	}
 	var closers []io.Closer
 	if cut {
@@ -541,31 +600,53 @@ func (s *Smart) netKind() string {
 	return "net"
 }
 
-func (s *Smart) loadState() string {
+// loadState: the path that was best last time in this kind of network, and the last resort that worked best there.
+func (s *Smart) loadState() (best, reserve string) {
 	if s.options.StateFile == "" {
-		return ""
+		return
 	}
 	m := map[string]string{}
 	if b, err := os.ReadFile(s.options.StateFile); err == nil {
 		json.Unmarshal(b, &m)
 	}
-	return m[s.netKind()]
+	kind := s.netKind()
+	return m[kind], m[kind+" reserve"]
 }
 
-func (s *Smart) saveState(tag string) {
+// reserve is the best last resort that has answered.
+func (s *Smart) reserve() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var best *path
+	for _, p := range s.paths {
+		if p.Penalty > 0 && p.alive && (best == nil || p.cost("") < best.cost("")) {
+			best = p
+		}
+	}
+	if best == nil {
+		return ""
+	}
+	return best.Tag
+}
+
+func (s *Smart) saveState(tag, reserve string) {
 	if s.options.StateFile == "" {
 		return
 	}
 	kind := s.netKind()
-	if kind == "none" || s.saved == kind+tag {
+	if now := kind + " " + tag + " " + reserve; kind == "none" || s.saved == now {
 		return
+	} else {
+		s.saved = now
 	}
-	s.saved = kind + tag
 	m := map[string]string{}
 	if b, err := os.ReadFile(s.options.StateFile); err == nil {
 		json.Unmarshal(b, &m)
 	}
 	m[kind] = tag
+	if reserve != "" { // else the old one: it may only have been left out today
+		m[kind+" reserve"] = reserve
+	}
 	if b, err := json.Marshal(m); err == nil {
 		os.WriteFile(s.options.StateFile, b, 0o600)
 	}

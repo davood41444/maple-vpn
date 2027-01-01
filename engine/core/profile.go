@@ -36,7 +36,8 @@ type Profile struct {
 	Config  json.RawMessage `json:"config,omitempty"`
 	// Paths are the names in Config, for the windows only: the user can choose one before the first connection.
 	Paths   []PathName `json:"paths,omitempty"`
-	Fetched int64      `json:"fetched"`
+	Fetched int64      `json:"fetched"`        // 0: get it again soon
+	By      string     `json:"by,omitempty"`   // the version of the app that fetched it: a newer one is told more
 	Host    string     `json:"host,omitempty"` // of somebody else's server, for those without a name
 }
 
@@ -63,7 +64,15 @@ func LoadProfile(dir string) (*Profile, error) {
 	if len(p.Config) == 0 {
 		return nil, errors.New("empty profile")
 	}
+	p.age()
 	return p, nil
+}
+
+// age: after an update of the app its settings count as old.
+func (p *Profile) age() {
+	if p.By != Version && !p.Foreign {
+		p.Fetched = 0
+	}
 }
 
 // Fetch downloads the profile of a subscription and keeps it. changed tells whether the connection settings differ from
@@ -138,7 +147,7 @@ func accept(body []byte) (*Profile, error) {
 		p.Text = nil
 	}
 	p.HasText = p.Text != nil
-	p.Config, p.Fetched = compact(p.Config), time.Now().Unix()
+	p.Config, p.Fetched, p.By = compact(p.Config), time.Now().Unix(), Version
 	return p, nil
 }
 

@@ -36,6 +36,7 @@ func lastOf(dir, link string) *Profile {
 	if err == nil {
 		p := &Profile{}
 		if json.Unmarshal(b, p) == nil && len(p.Config) > 0 {
+			p.age()
 			return p
 		}
 	}

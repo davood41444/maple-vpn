@@ -74,7 +74,7 @@ fun moodOf(phase: Phase): Mood {
     }
 
     @Composable
-    fun Color.eased(): Color = animateColorAsState(this, tween(650), label = "mood").value
+    fun Color.eased(): Color = animateColorAsState(this, tween(350), label = "mood").value
     return Mood(to.ground.eased(), to.deep.eased(), to.plate.eased(), to.leaf.eased(), to.vein.eased(), to.live.eased(), to.text.eased(), to.soft.eased(), to.darkIcons)
 }
 

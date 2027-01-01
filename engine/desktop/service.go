@@ -46,13 +46,13 @@ func runService() {
 }
 
 // comeBack tells Windows to start the service again after a crash. The window waits for it and connects again.
-func comeBack() {
+func comeBack(name string) {
 	m, err := mgr.Connect()
 	if err != nil {
 		return
 	}
 	defer m.Disconnect()
-	s, err := m.OpenService(serviceName)
+	s, err := m.OpenService(name)
 	if err != nil {
 		return
 	}
@@ -79,7 +79,7 @@ func (service) Execute(_ []string, requests <-chan svc.ChangeRequest, state chan
 	failed := make(chan error, 1)
 	go func() { failed <- serve(door, data, folder("Update")) }()
 	state <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
-	go comeBack()
+	go comeBack(serviceName)
 	for {
 		select {
 		case err := <-failed:

@@ -20,6 +20,7 @@ import (
 	"github.com/sagernet/sing-box/protocol/direct"
 	"github.com/sagernet/sing-box/protocol/dnsline"
 	"github.com/sagernet/sing-box/protocol/group"
+	"github.com/sagernet/sing-box/protocol/home"
 	"github.com/sagernet/sing-box/protocol/hysteria2"
 	"github.com/sagernet/sing-box/protocol/mixed"
 	"github.com/sagernet/sing-box/protocol/shadowsocks"
@@ -30,6 +31,7 @@ import (
 	"github.com/sagernet/sing-box/protocol/tun"
 	"github.com/sagernet/sing-box/protocol/vless"
 	"github.com/sagernet/sing-box/protocol/vmess"
+	"github.com/sagernet/sing-box/protocol/warp"
 	"github.com/sagernet/sing-box/protocol/xhttp"
 	_ "github.com/sagernet/sing-box/transport/v2rayquic" // makes the QUIC protocols available
 )
@@ -39,6 +41,7 @@ func registries(ctx context.Context) context.Context {
 	in := inbound.NewRegistry()
 	tun.RegisterInbound(in)
 	mixed.RegisterInbound(in)
+	home.RegisterInbound(in)
 
 	out := outbound.NewRegistry()
 	direct.RegisterOutbound(out)
@@ -56,6 +59,8 @@ func registries(ctx context.Context) context.Context {
 	tuic.RegisterOutbound(out)
 	xhttp.RegisterOutbound(out)
 	dnsline.RegisterOutbound(out)
+	warp.RegisterOutbound(out)
+	home.RegisterOutbound(out)
 
 	resolvers := dns.NewTransportRegistry()
 	transport.RegisterTCP(resolvers)

@@ -162,6 +162,78 @@ namespace Maple
         }
     }
 
+    /// <summary>
+    /// The flag of the country that the connection goes through, faded into the green around the leaf. The leaf itself is the
+    /// one of the Canadian flag. Drawn once: no picture, and nothing that keeps moving.
+    /// </summary>
+    class Flag : FrameworkElement
+    {
+        string site = "";
+        bool right;
+
+        public Flag()
+        {
+            FlowDirection = FlowDirection.LeftToRight;
+            IsHitTestVisible = false;
+            ClipToBounds = true;
+            Opacity = 0;
+        }
+
+        /// <summary>right: the leaf is on the right side, in languages written from the right.</summary>
+        public void Show(string to, bool right)
+        {
+            bool known = to == "de" || to == "ca";
+            if (known && (to != site || right != this.right)) { (site, this.right) = (to, right); InvalidateVisual(); }
+            if (known == shown) return;
+            shown = known;
+            BeginAnimation(OpacityProperty, new DoubleAnimation(known ? Look.Night ? .75 : 1 : 0, TimeSpan.FromMilliseconds(!Look.Motion ? 0 : known ? 700 : 300)));
+        }
+        bool shown;
+
+        protected override void OnRender(DrawingContext d)
+        {
+            double w = ActualWidth, h = ActualHeight, high = 430;
+            if (site == "" || w <= 0) return;
+            var middle = new Point(right ? w - 202 : 202, 236);
+            double top = middle.Y - high / 2, far = w;
+            Brush Faded(byte r, byte g, byte b, double alpha)
+            {
+                Color full = Color.FromArgb((byte)(255 * alpha), r, g, b), none = Color.FromArgb(0, r, g, b);
+                var brush = new RadialGradientBrush
+                {
+                    MappingMode = BrushMappingMode.Absolute, Center = middle, GradientOrigin = middle, RadiusX = 400, RadiusY = 262,
+                    GradientStops = { new GradientStop(full, 0), new GradientStop(full, .5), new GradientStop(none, 1) },
+                };
+                brush.Freeze();
+                return brush;
+            }
+            void Part(Brush brush, IEnumerable<Point> one, IEnumerable<Point> other)
+            {
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(one.First(), true, true);
+                    c.PolyLineTo(one.Skip(1).Concat(other.Reverse()).ToList(), false, true);
+                }
+                g.Freeze();
+                d.DrawGeometry(brush, null, g);
+            }
+            if (site == "de")
+            {
+                // the stripes wave a little
+                IEnumerable<Point> Line(double part) => Enumerable.Range(0, 49).Select(i => new Point(w * i / 48, top + high * part - 13 * Math.Sin(2 * Math.PI * 1.6 * i / 48 + .4))).ToList();
+                Part(Faded(17, 17, 17, .6), Line(-.3), Line(1 / 3.0));
+                Part(Faded(221, 0, 0, .62), Line(1 / 3.0), Line(2 / 3.0));
+                Part(Faded(255, 196, 0, .74), Line(2 / 3.0), Line(1.3));
+                return;
+            }
+            IEnumerable<Point> Edge(double x) => Enumerable.Range(0, 33).Select(i => new Point(x + 6 * Math.Sin(5.0 * i / 32), h * i / 32)).ToList();
+            Part(Faded(216, 6, 33, .64), Edge(middle.X - far), Edge(middle.X - 134));
+            Part(Faded(255, 255, 255, .32), Edge(middle.X - 134), Edge(middle.X + 134));
+            Part(Faded(216, 6, 33, .64), Edge(middle.X + 134), Edge(middle.X + far));
+        }
+    }
+
     /// <summary>The water at the foot of the window: its waves are the real download speed of the last minute.</summary>
     class Water : FrameworkElement
     {

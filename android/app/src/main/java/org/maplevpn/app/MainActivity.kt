@@ -150,6 +150,7 @@ private fun Root(incoming: String, updating: MutableState<Boolean>, onTaken: () 
     LaunchedEffect(Unit) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (Store.wanted && Vpn.refresh().phase == Phase.Off && Vpn.ready(context)) runCatching { Vpn.start(context) } // the phone had ended it
+            launch(Dispatchers.Default) { if (!Mobile.running()) Mobile.prepare() }
             launch(Dispatchers.IO) {
                 // usage, messages and new versions, when the app is opened
                 while (true) { // the app may stay open for a long time, and the first question may come before the connection
@@ -234,7 +235,7 @@ private fun Root(incoming: String, updating: MutableState<Boolean>, onTaken: () 
     }
 
     val home = page == HOME
-    val mood = if (home) moodOf(status.phase) else paper()
+    val mood = if (home) moodOf(status.face) else paper()
     Bars(mood)
     val direction = if (w.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalWords provides w, LocalLayoutDirection provides direction) {

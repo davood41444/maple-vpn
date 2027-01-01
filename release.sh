@@ -18,6 +18,7 @@ cp "$apk/app-arm64-v8a-release.apk" "$out/MapleVPN-$v.apk"
 cp "$apk/app-armeabi-v7a-release.apk" "$out/MapleVPN-$v-old-phones.apk"
 cp "$apk/app-x86_64-release.apk" "$out/MapleVPN-$v-emulator.apk"
 cp "$root/out/MapleVPN.msi" "$out/MapleVPN-$v.msi"
+cp "$root/out/MapleBridge.msi" "$out/MapleBridge-$v.msi" # people get it from the panel, not from here
 base="$(prop files)"
 cd "$root/sing-box"
 go run -tags "$TAGS" -ldflags "-checklinkname=0" ./maple/release list "$here/signing/update.key" "$v" "$(prop code)" "$here/notes.json" "${base//VERSION/$v}" \

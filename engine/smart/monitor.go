@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math/bits"
 	"sort"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -324,6 +325,10 @@ func (s *Smart) verify(ctx context.Context, p *path, stuck int) {
 	defer others.Stop()
 	defer patience.Stop()
 	pending, asked, over, why := 1, false, false, "dead"
+	doubt := sync.OnceFunc(func() { // from here on the user has no connection that works, or a new one in a moment
+		s.moving(1)
+		context.AfterFunc(ctx, func() { s.moving(-1) })
+	})
 	var found []*path
 	for {
 		if over && len(found) > 0 {
@@ -362,6 +367,7 @@ func (s *Smart) verify(ctx context.Context, p *path, stuck int) {
 					why = "stuck"
 				}
 				over = true
+				doubt()
 				others.Reset(0)
 			} else if a.err == nil {
 				found = append(found, a.p)
@@ -376,6 +382,7 @@ func (s *Smart) verify(ctx context.Context, p *path, stuck int) {
 			}
 		case <-patience.C:
 			over = true
+			doubt()
 		case <-ctx.Done():
 		}
 	}
@@ -563,18 +570,22 @@ func (s *Smart) review(ctx context.Context) {
 
 var errLate = errors.New("no answer in time")
 
-// everyone asks all paths at once and waits until each has answered or time is up. The first answer tells how slow the
+// everyone asks all paths, a few at a time (gentle.go), and waits until each has answered or time is up. The first answer tells how slow the
 // line is at the moment: when even the best path takes a second, the others get more time.
 func (s *Smart) everyone(ctx context.Context, limit time.Duration) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	done := make(chan time.Duration, len(s.paths))
-	for _, p := range s.paths {
+	for i, p := range s.turns("", "") {
 		go func() {
-			rtt, _ := s.ping(ctx, p, false)
+			var rtt time.Duration
+			if myTurn(ctx, i) {
+				rtt, _ = s.ping(ctx, p, false)
+			}
 			done <- rtt
 		}()
 	}
+	limit += lastTurn(len(s.paths))
 	start, first := time.Now(), true
 	late := time.NewTimer(limit)
 	defer late.Stop()
@@ -584,7 +595,7 @@ func (s *Smart) everyone(ctx context.Context, limit time.Duration) {
 			left--
 			if rtt > 0 && first {
 				first = false
-				if more := min(5*rtt+time.Second, measurePing); more > limit {
+				if more := min(5*rtt+time.Second, measurePing) + lastTurn(len(s.paths)); more > limit {
 					late.Reset(time.Until(start.Add(more)))
 				}
 			}
@@ -614,7 +625,7 @@ func (s *Smart) race(parent context.Context, why string) {
 		s.mu.Unlock()
 	}()
 	if why == "prefer" { // the user is waiting for the path that was just chosen
-		s.toPinned(ctx, true)
+		s.moves(func() { s.toPinned(ctx, true) })
 		s.mu.Lock()
 		there := s.pinned() && s.active != nil && s.active.is(s.prefer)
 		s.mu.Unlock()
@@ -627,7 +638,7 @@ func (s *Smart) race(parent context.Context, why string) {
 	}
 	if s.current() == nil || why == "lost" || why == "network" || why == "start" {
 		s.lose(why)
-		pause := 2 * time.Second
+		pause := time.Second / 2
 		for {
 			if p := s.first(ctx); p != nil {
 				s.use(p, "first", true, 0, 0)
@@ -638,12 +649,12 @@ func (s *Smart) race(parent context.Context, why string) {
 				return
 			case <-time.After(pause):
 			}
-			pause = min(pause*3/2, 15*time.Second)
+			pause = min(pause*2, 15*time.Second)
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(900 * time.Millisecond): // let the others answer too
+		case <-time.After(900*time.Millisecond + lastTurn(len(s.paths))): // let the others answer too
 		}
 	}
 	if why != "prefer" {
@@ -658,25 +669,42 @@ func (s *Smart) current() *path {
 	return s.active
 }
 
-// first: ask all paths, take the first answer. The path that was best last time gets a short head start, a last-resort
-// path a handicap.
+// first: ask all paths, a few at a time, and take the first answer. The path that was best last time gets a short head start, a last-resort
+// path a handicap. A path that the user chose is worth a longer wait.
 func (s *Smart) first(ctx context.Context) *path {
-	saved := s.loadState()
+	saved, reserve := s.loadState()
+	s.mu.Lock()
+	prefer, chosen := s.prefer, false
+	if s.pinned() {
+		for _, p := range s.paths {
+			if p.is(prefer) {
+				saved, chosen = p.Tag, true
+				break
+			}
+		}
+	}
+	s.likely = nil
+	for _, p := range s.paths {
+		if p.Tag == saved && s.active == nil {
+			s.likely = p
+		}
+	}
+	s.mu.Unlock()
 	type answer struct {
 		p   *path
 		err error
 	}
 	answers := make(chan answer, len(s.paths))
 	pctx, cancel := context.WithTimeout(ctx, 7*time.Second)
-	for _, p := range s.paths {
+	for i, p := range s.turns(saved, reserve) {
 		go func() {
-			_, err := s.ping(pctx, p, false)
+			err := context.Canceled
+			if myTurn(pctx, i) {
+				_, err = s.ping(pctx, p, false)
+			}
 			answers <- answer{p, err}
 		}()
 	}
-	s.mu.Lock()
-	prefer := s.prefer
-	s.mu.Unlock()
 	var best *path
 	var until <-chan time.Time
 	for left := len(s.paths); left > 0; {
@@ -686,14 +714,16 @@ func (s *Smart) first(ctx context.Context) *path {
 			if a.err != nil {
 				continue
 			}
-			if a.p.penalty(prefer) == 0 && (saved == "" || a.p.Tag == saved) {
+			if a.p.is(prefer) || !chosen && a.p.penalty(prefer) == 0 && (saved == "" || a.p.Tag == saved) {
 				go s.drain(cancel, left, func() { <-answers })
 				return a.p
 			}
 			if best == nil || a.p.penalty(prefer) < best.penalty(prefer) {
-				wait := 500 * time.Millisecond
-				if a.p.penalty(prefer) > 0 {
-					wait = 1200 * time.Millisecond
+				wait := 250 * time.Millisecond
+				if chosen {
+					wait = 1500 * time.Millisecond
+				} else if a.p.penalty(prefer) > 0 {
+					wait = 300 * time.Millisecond
 				}
 				best, until = a.p, time.After(wait)
 			}
@@ -807,6 +837,9 @@ func (s *Smart) rank(ctx context.Context, force bool) {
 		}
 	}
 	change := best != nil && best != cur && best.secs < 30
+	if change && force && cur != nil && cur.secs > 0 && !s.pinned() { // the user has just begun: a little faster is no reason to move
+		change = cur.cost(prefer) >= best.cost(prefer)*1.2
+	}
 	if change && !force && cur != nil {
 		change = cur.secs > 0 && better(best, best.cost(prefer), cur, cur.cost(prefer)) && time.Since(s.since) > settle
 	}
@@ -822,6 +855,6 @@ func (s *Smart) rank(ctx context.Context, force bool) {
 		s.use(best, "faster", false, oldRate, newRate)
 	}
 	if p := s.current(); p != nil {
-		s.saveState(p.Tag)
+		s.saveState(p.Tag, s.reserve())
 	}
 }

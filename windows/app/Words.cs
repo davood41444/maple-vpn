@@ -60,7 +60,7 @@ namespace Maple
 
 #pragma warning disable 0649 // the constructor fills them all
         // connection
-        public string Off, OffHint, Starting, StartingHint, On, Searching, SearchingHint, Offline, OfflineHint, Stuck, StuckHint;
+        public string Off, OffHint, Starting, StartingHint, On, Searching, SearchingHint, MovingHint, HomeBridge, Offline, OfflineHint, Stuck, StuckHint;
         public string Connect, Disconnect, Cancel, Download, Upload, Duration, TrayHint, OpenWindow, Quit;
         // link
         public string Welcome, WelcomeHint, Paste, Next, Checking, Scan, ScanText, Picture;
@@ -88,6 +88,9 @@ namespace Maple
         public string Subscription, Foreign, ForeignReport, Version, CheckUpdate, UpToDate, NoAnswer, Source, SourceHint, Designed, Back, Minimize, CloseWindow;
 
         public string Through(string site) => Say("through", site);
+
+        /// <summary>"Reality, through Germany"</summary>
+        public string Using(string kind, string site) => kind == "" ? Through(site) : Say("using", "\u2068" + (kind == "home" ? HomeBridge : kind) + "\u2069", site);
         public string Problem(string code) => Say(English.ContainsKey("problem." + code) ? "problem." + code : "problem.other");
         public string UpdateReady(string version) => Say("updateReady", version);
         public string Updating(string percent) => Say("updating", percent);

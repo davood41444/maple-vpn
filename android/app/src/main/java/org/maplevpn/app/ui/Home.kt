@@ -36,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -69,9 +71,13 @@ fun Home(
     onToggle: () -> Unit, doors: Doors, onSettings: () -> Unit, onUpdate: () -> Unit,
 ) {
     val w = LocalWords.current
-    val mood = moodOf(status.phase)
+    val mood = moodOf(status.face)
     val rate = rates(status)
-    BoxWithConstraints(Modifier.fillMaxSize().ground(mood).safeDrawingPadding()) {
+    val spot = remember { Spot() }
+    Box(Modifier.fillMaxSize().ground(mood).clipToBounds()) {
+        Flag(status.site.takeIf { status.face == Phase.On && !status.text }, spot, Modifier.fillMaxSize().onGloballyPositioned(spot::page))
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val wide = maxWidth > maxHeight && maxWidth > 560.dp
         val action = when (status.phase) {
             Phase.Off -> w.connect
@@ -79,7 +85,7 @@ fun Home(
             else -> w.cancel
         }
         val leaf: @Composable (Modifier) -> Unit = { modifier ->
-            Leaf(mood, status.phase, status.paths, rate.down + rate.up > 1500, action, w.title(status), modifier, onToggle)
+            Leaf(mood, status.face, status.paths, rate.down + rate.up > 1500, action, w.title(status), modifier.onGloballyPositioned(spot::leaf), onToggle)
         }
         if (wide) {
             Row(Modifier.fillMaxSize().padding(horizontal = 26.dp), Arrangement.spacedBy(28.dp)) {
@@ -187,14 +193,16 @@ private fun Words(status: Status, problem: String, mood: Mood) {
     val w = LocalWords.current
     val stuck = isStuck(status)
     val account by Subscription.account.collectAsState()
+    val connected = status.face == Phase.On && !status.text
     val hint = when {
         status.phase == Phase.Off -> if (problem.isEmpty()) w.offHint else w.problem(problem)
         status.phase == Phase.On && status.text -> w.textMode
-        status.phase == Phase.On -> listOfNotNull(
-            w.through(Subscription.siteName(status.site)), if (status.ping > 0) w.ping(status.ping) else null,
+        connected -> listOfNotNull(
+            if (status.ping > 0) w.ping(status.ping) else null,
             if (Store.pin == "path:" + status.path.substringBefore('~')) w.byHand else null,
         ).joinToString(" · ")
         status.offline -> w.offlineHint
+        status.phase == Phase.On -> w.movingHint
         problem in Vpn.refused -> w.problem(problem)
         status.text -> if (stuck) w.textStuck else w.textStarting
         stuck -> w.stuckHint
@@ -203,7 +211,12 @@ private fun Words(status: Status, problem: String, mood: Mood) {
     }
     Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
         Say(if (stuck) w.stuck else w.title(status), Type.state.copy(textAlign = TextAlign.Center), mood.text)
-        Say(hint, Type.body.copy(textAlign = TextAlign.Center), mood.soft, Modifier.padding(top = 2.dp).heightIn(min = 52.dp))
+        if (connected) { // two lines as well, so that nothing jumps
+            Say(w.using(status.kind, Subscription.siteName(status.site)), Type.strong.copy(textAlign = TextAlign.Center), mood.text, Modifier.padding(top = 2.dp))
+            Say(hint, Type.body.copy(textAlign = TextAlign.Center), mood.soft, Modifier.heightIn(min = 26.dp))
+        } else {
+            Say(hint, Type.body.copy(textAlign = TextAlign.Center), mood.soft, Modifier.padding(top = 2.dp).heightIn(min = 52.dp))
+        }
         // what the panel has counted, on all devices and both servers together
         account?.takeIf { !it.foreign && it.used > 0 }?.let { a ->
             Say(w.total(w.size(a.used), a.quota.takeIf { it > 0 }?.let(w::size)), Type.small.copy(textAlign = TextAlign.Center), mood.soft)

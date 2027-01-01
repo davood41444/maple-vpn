@@ -58,7 +58,7 @@ type lane struct {
 	refuse           atomic.Int64 // ends each connection at this request, 0 = never
 	band             limiter
 	access           *limiter
-	served           atomic.Int64
+	served, dials    atomic.Int64
 }
 
 func newLane(tag string, rtt int64, rate float64) *lane {
@@ -85,6 +85,7 @@ func (l *lane) sleep(ctx context.Context, n float64) error {
 }
 
 func (l *lane) DialContext(ctx context.Context, network string, d M.Socksaddr) (net.Conn, error) {
+	l.dials.Add(1)
 	if err := l.sleep(ctx, 2); err != nil {
 		return nil, err
 	}
@@ -138,10 +139,16 @@ func (l *lane) serve(c net.Conn, d M.Socksaddr) {
 
 func setup(t *testing.T, lanes ...*lane) *Smart {
 	t.Helper()
+	return setupWith(t, Options{}, lanes...)
+}
+
+func setupWith(t *testing.T, options Options, lanes ...*lane) *Smart {
+	t.Helper()
+	options.PingHosts = []string{"cf.test:80", "gs.test:80"}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Smart{ctx: ctx, logger: log.NewNOPFactory().Logger(), t0: time.Now(), state: "starting", run: ctx,
 		ready: make(chan struct{}), wake: make(chan struct{}, 1), conns: map[*tracked]struct{}{},
-		options: Options{PingHosts: []string{"cf.test:80", "gs.test:80"}}, mon: monitor{total: -1}}
+		options: options, prefer: options.Prefer, mon: monitor{total: -1}}
 	for _, l := range lanes {
 		o := PathOptions{Tag: l.Tag(), Site: l.Tag()[:2], Class: l.Tag(), Probe: "10.0.0.1:80"}
 		if strings.Contains(l.Tag(), "cdn") {

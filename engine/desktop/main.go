@@ -3,6 +3,10 @@
 //	maple-engine service             a Windows service, set up by the installer; the window comes in over a pipe
 //	maple-engine clean               removes what the service has stored, when the app is uninstalled
 //	maple-engine pipe <name> <dir>   the same as the service, but in a console: for tests
+//	maple-engine bridge              the service of Maple Bridge, a program of its own (bridge.go)
+//	maple-engine bridge-setup        the installer calls it: this service may not change its own settings
+//	maple-engine bridge-clean        removes what that one has stored
+//	maple-engine bridge-pipe <name> <dir> [log level]
 //	maple-engine                     over standard input and output, with the rights of the window: for tests
 package main
 
@@ -66,6 +70,14 @@ func main() {
 		runService()
 	case "clean":
 		clean()
+	case "bridge":
+		runBridge()
+	case "bridge-setup":
+		setupBridge()
+	case "bridge-clean":
+		cleanBridge()
+	case "bridge-pipe":
+		tryBridge(arg(2), arg(3), arg(4))
 	case "pipe":
 		door, err := listen(arg(2), pipeRights+"(A;;GA;;;OW)")
 		if err == nil {

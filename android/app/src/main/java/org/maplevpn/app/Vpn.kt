@@ -31,6 +31,10 @@ data class Status(
     val phase: Phase = Phase.Off,
     val site: String = "",
     val path: String = "",
+    /** The protocol of [path] by its usual name, "home" for a bridge at somebody's home. */
+    val kind: String = "",
+    /** Connected, but the path is being changed at this moment. */
+    val moving: Boolean = false,
     val ping: Int = 0,
     val started: Long = 0,
     val down: Long = 0,
@@ -42,7 +46,10 @@ data class Status(
     val changes: List<Change> = emptyList(),
     /** When this was read. Without it a quiet connection would look the same every second and the clock would stand still. */
     val time: Long = 0,
-)
+) {
+    /** What the screen shows: it is only green while the connection can be used. */
+    val face get() = if (moving && phase == Phase.On) Phase.Searching else phase
+}
 
 /** What the screens, the notification and the tile show about the connection. */
 object Vpn {
@@ -101,6 +108,8 @@ object Vpn {
             },
             site = o.optString("site"),
             path = o.optString("path"),
+            kind = o.optString("kind"),
+            moving = o.optBoolean("moving"),
             ping = o.optInt("ping"),
             started = Mobile.started(),
             down = o.optLong("down"),

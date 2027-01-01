@@ -48,22 +48,29 @@ namespace Maple
 
         public void Set(Phase phase)
         {
-            bool night = false;
-            try { night = (int)Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) == 0; }
-            catch (Exception) { }
+            bool night = Night;
             var to = phase == Phase.Off ? night ? PaperNight : Paper : phase == Phase.On ? night ? LakeNight : Lake : night ? AmberNight : Amber;
             if (to == shown) return;
             for (int i = 0; i < brushes.Length; i++)
             {
                 var color = (Color)ColorConverter.ConvertFromString(to[i]);
-                Ease(brushes[i], color, shown == null || !Motion ? 0 : 650);
-                if (i < 2) Back.GradientStops[i].BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(color, TimeSpan.FromMilliseconds(shown == null || !Motion ? 0 : 650)) { EasingFunction = new CubicEase() });
+                Ease(brushes[i], color, shown == null || !Motion ? 0 : 350);
+                if (i < 2) Back.GradientStops[i].BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(color, TimeSpan.FromMilliseconds(shown == null || !Motion ? 0 : 350)) { EasingFunction = new CubicEase() });
             }
             shown = to;
         }
 
         static void Ease(SolidColorBrush brush, Color to, int ms) =>
             brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = new CubicEase() });
+
+        public static bool Night
+        {
+            get
+            {
+                try { return (int)Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) == 0; }
+                catch (Exception) { return false; }
+            }
+        }
 
         /// <summary>Windows can be told to show no animations.</summary>
         public static bool Motion => SystemParameters.ClientAreaAnimation;

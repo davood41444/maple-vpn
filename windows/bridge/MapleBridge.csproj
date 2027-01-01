@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- .NET Framework 4.8 is part of Windows 10 and 11, so the app needs nothing else. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>MapleBridge</AssemblyName>
+    <RootNamespace>Maple</RootNamespace>
+    <ApplicationIcon>..\app\maple.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>Maple Bridge</Product>
+    <AssemblyTitle>Maple Bridge</AssemblyTitle>
+    <Company>Davood</Company>
+    <Copyright>Designed and developed by Davood. GPL-3.0-or-later</Copyright>
+    <Version>$(MapleVersion)</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <NoWarn>$(NoWarn);0649</NoWarn>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateSupportedRuntime>true</GenerateSupportedRuntime>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.ServiceProcess" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.Web.Extensions" />
+    <AssemblyMetadata Include="Source" Value="$(MapleSource)" />
+    <Compile Include="..\app\Engine.cs;..\app\Look.cs;..\app\Leaf.cs;..\app\LeafShape.cs;..\app\Store.cs;..\app\Words.cs" />
+    <Page Include="..\app\Theme.xaml" Link="Theme.xaml" />
+    <Resource Include="..\app\fonts\*.ttf" Link="fonts\%(Filename)%(Extension)" />
+    <Resource Include="..\app\maple.ico" Link="maple.ico" />
+    <EmbeddedResource Include="..\..\words\*.json" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

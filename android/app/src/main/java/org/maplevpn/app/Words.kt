@@ -35,6 +35,8 @@ class Words private constructor(private val code: String) {
     val on by Text
     val searching by Text
     val searchingHint by Text
+    val movingHint by Text
+    val homeBridge by Text
     val offline by Text
     val offlineHint by Text
     val stuck by Text
@@ -170,6 +172,10 @@ class Words private constructor(private val code: String) {
     val back by Text
 
     fun through(site: String) = say("through", site)
+
+    /** "Reality, through Germany" */
+    fun using(kind: String, site: String) = if (kind.isEmpty()) through(site) else say("using", "\u2068" + kind(kind) + "\u2069", site)
+    private fun kind(kind: String) = if (kind == "home") homeBridge else kind
     fun problem(code: String) = say(if (texts.has("problem.$code")) "problem.$code" else "problem.other")
     fun replaceText(host: String) = say("replaceText", host)
     fun updateReady(version: String) = say("updateReady", version)
@@ -189,7 +195,7 @@ class Words private constructor(private val code: String) {
 
     fun title(status: Status) = when {
         status.phase == Phase.Off -> off
-        status.phase == Phase.On -> if (status.text) textTitle else on
+        status.face == Phase.On -> if (status.text) textTitle else on
         status.offline -> offline
         status.phase == Phase.Starting -> starting
         else -> searching

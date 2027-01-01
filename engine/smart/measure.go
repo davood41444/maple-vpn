@@ -18,7 +18,7 @@ const (
 	measureSlow  = 40_000  // bytes/s: not usable, although it answers
 )
 
-// Measure asks all paths at once whether they answer, then downloads over one after the other: together they would share
+// Measure asks all paths, a few at a time, whether they answer, then downloads over one after the other: together they would share
 // the line of the phone. progress is called after every result.
 func (s *Smart) Measure(ctx context.Context, speed bool, progress func()) {
 	for range 20 { // the phone tells its network a moment after the start
@@ -28,10 +28,13 @@ func (s *Smart) Measure(ctx context.Context, speed bool, progress func()) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	var all sync.WaitGroup
-	for _, p := range s.paths {
+	for i, p := range s.turns("", "") {
 		all.Add(1)
 		go func() {
 			defer all.Done()
+			if !myTurn(ctx, i) {
+				return
+			}
 			ctx, cancel := context.WithTimeout(ctx, measurePing)
 			defer cancel()
 			s.ping(ctx, p, false)

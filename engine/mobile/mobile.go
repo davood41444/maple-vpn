@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/certificate"
 	"github.com/sagernet/sing-box/maple/core"
 	"github.com/sagernet/sing/service"
 )
@@ -55,6 +56,9 @@ func Setup(path, system string) {
 		os.MkdirAll(filepath.Join(path, "tmp"), 0o700)
 	})
 }
+
+// Prepare gets what takes long ready before the user connects.
+func Prepare() { onGo(certificate.Prepare) }
 
 func Version() string { return core.Version }
 

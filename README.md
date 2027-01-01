@@ -49,7 +49,7 @@ export MAPLE_BUILD=/path/to/build-folder
 git clone --depth 1 --branch v1.14.4 https://github.com/SagerNet/sing-box "$MAPLE_BUILD/sing-box"
 export TAGS=$(tr -d '\n' < build-tags.txt)
 bash engine/build.sh all        # engine for both systems, into $MAPLE_BUILD/out
-bash windows/build.sh           # MapleVPN.msi, on Windows
+bash windows/build.sh           # MapleVPN.msi and MapleBridge.msi, on Windows
 (cd android && ./gradlew :app:assembleDebug)
 ```
 

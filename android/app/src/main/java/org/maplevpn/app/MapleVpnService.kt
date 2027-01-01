@@ -16,12 +16,15 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import vpn.maple.mobile.Mobile
 import vpn.maple.mobile.NetworkWatcher
 import vpn.maple.mobile.Platform
@@ -35,6 +38,10 @@ class MapleVpnService : VpnService(), Platform {
     private lateinit var networks: Networks
     private lateinit var power: PowerManager
     private var tunnel: ParcelFileDescriptor? = null
+
+    /** The apps that stay outside the VPN. Asking for them takes a moment. */
+    @Volatile
+    private var outside: Deferred<List<String>>? = null
 
     /** A sleeping phone must not run speed tests. */
     private val idle = object : BroadcastReceiver() {
@@ -81,11 +88,13 @@ class MapleVpnService : VpnService(), Platform {
         try {
             check(prepare(this) == null) { "permission" }
             check(Store.link.isNotEmpty()) { "link" }
+            outside = scope.async(Dispatchers.IO) { Apps.outside(this@MapleVpnService) } // meanwhile the engine gets ready
             if (Subscription.account.value?.text != true) Store.text = false // another link, or the panel has taken it away
             Vpn.starting()
             show()
             if (Mobile.profile().isEmpty()) Subscription.fetch()
             Mobile.stop()
+            Subscription.renewed = false
             Mobile.start(this, Store.link, Vpn.choice, Store.localSkip, Store.text)
             Store.wanted = true
             Guard.set(this)
@@ -144,6 +153,10 @@ class MapleVpnService : VpnService(), Platform {
             Guard.set(this, if (pause > 8_000) 150_000 else 20_000)
             val now = System.currentTimeMillis()
             val status = Vpn.refresh()
+            if (Subscription.renewed) {
+                work.execute { if (Subscription.renewed) begin(again = true) }
+                continue
+            }
             try {
                 if (status.phase != Phase.On && !status.offline && now - asked > 60_000) {
                     asked = now
@@ -184,7 +197,7 @@ class MapleVpnService : VpnService(), Platform {
         each(routes) { address, bits -> builder.addRoute(address, bits) }
         each(dns) { address, _ -> builder.addDnsServer(address) }
         if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false)
-        for (name in Apps.outside(this)) {
+        for (name in runCatching { runBlocking { outside?.await() } }.getOrNull() ?: Apps.outside(this)) {
             try {
                 builder.addDisallowedApplication(name)
             } catch (_: PackageManager.NameNotFoundException) {

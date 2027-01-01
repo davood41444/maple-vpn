@@ -17,7 +17,7 @@ class SwitchTile : TileService() {
         tile.state = if (status.phase == Phase.Off) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
         tile.label = getString(R.string.app_name)
         if (Build.VERSION.SDK_INT >= 29) {
-            tile.subtitle = if (status.phase == Phase.On && !status.text) Subscription.siteName(status.site) else words().title(status)
+            tile.subtitle = if (status.face == Phase.On && !status.text) Subscription.siteName(status.site) else words().title(status)
         }
         tile.updateTile()
     }

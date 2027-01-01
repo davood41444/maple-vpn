@@ -72,7 +72,7 @@ object Notice {
             .setSmallIcon(R.drawable.ic_leaf)
             .setColor(0xFF0C7C74.toInt())
             .setContentTitle(w.title(status))
-            .setContentText(if (status.phase == Phase.On && status.text) w.textMode else if (status.phase == Phase.On) w.through(Subscription.siteName(status.site)) else null)
+            .setContentText(if (status.phase == Phase.On && status.text) w.textMode else if (status.face == Phase.On) w.using(status.kind, Subscription.siteName(status.site)) else null)
             .setContentIntent(open(context))
             .setOngoing(true)
             .setShowWhen(false)
@@ -90,5 +90,5 @@ object Notice {
         context.getSystemService<NotificationManager>()!!.notify(ID, build(context, status))
     }
 
-    private fun key(status: Status) = "${status.phase} ${status.text} ${status.site} ${status.offline} ${Store.language}"
+    private fun key(status: Status) = "${status.face} ${status.text} ${status.site} ${status.kind} ${status.offline} ${Store.language}"
 }

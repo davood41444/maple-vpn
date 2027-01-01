@@ -19,7 +19,8 @@ namespace Maple
     /// </summary>
     class Engine
     {
-        const string Service = "MapleVPN", ServicePipe = @"ProtectedPrefix\Administrators\MapleVPN";
+        public static string Service = "MapleVPN"; // Maple Bridge has its own
+        const string ServicePipe = @"ProtectedPrefix\Administrators\MapleVPN";
 
         readonly Dispatcher ui;
         readonly string program, pipe;

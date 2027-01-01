@@ -1,0 +1,42 @@
+package certificate
+
+import (
+	"crypto/x509"
+	"sync"
+	"time"
+)
+
+// Reading the phone's certificates takes a quarter of a second or more, which was half of the time a connection needed.
+// They are read once, when the app is opened, and kept. See engine/sync.sh.
+var kept struct {
+	sync.Mutex
+	list []*x509.Certificate
+	at   time.Time
+}
+
+// Prepare reads them again when the last time is a while ago: the owner of the phone may have changed them.
+func Prepare() {
+	kept.Lock()
+	defer kept.Unlock()
+	if kept.at.IsZero() || time.Since(kept.at) > 10*time.Minute {
+		read()
+	}
+}
+
+// read gets nothing on some phones, which is as slow. The engine then takes the certificates from the files of the
+// system, and those are kept by Go.
+func read() {
+	kept.list, kept.at = systemCertificates(), time.Now()
+	if len(kept.list) == 0 {
+		x509.SystemCertPool()
+	}
+}
+
+func keptCertificates() []*x509.Certificate {
+	kept.Lock()
+	defer kept.Unlock()
+	if kept.at.IsZero() { // the app was not opened, or is not ready with it
+		read()
+	}
+	return kept.list
+}
