@@ -9,6 +9,7 @@ type PathStatus struct {
 	Tag    string `json:"tag"`
 	Site   string `json:"site"`
 	Alive  bool   `json:"alive"`
+	Closed bool   `json:"closed,omitempty"` // no answer several times in a row; without it, not alive only means: no answer last time
 	Active bool   `json:"active,omitempty"`
 	Ping   int    `json:"ping,omitempty"`  // ms
 	Speed  int    `json:"speed,omitempty"` // KB/s in the last test, which is short: good for comparing paths only
@@ -46,7 +47,7 @@ func (s *Smart) Status(events bool) Status {
 		st.Ping = int(s.active.rtt.Milliseconds())
 	}
 	for _, p := range s.paths {
-		ps := PathStatus{Tag: p.Tag, Site: p.Site, Alive: p.alive, Active: p == s.active, Ping: int(p.rtt.Milliseconds()),
+		ps := PathStatus{Tag: p.Tag, Site: p.Site, Alive: p.alive, Closed: !p.alive && p.misses >= closedAfter, Active: p == s.active, Ping: int(p.rtt.Milliseconds()),
 			Rest: time.Now().Before(p.benched), Down: p.rx.Load(), Up: p.tx.Load()}
 		if p.secs > 0 && !p.guess {
 			ps.Speed = int(testBytes / p.secs / 1000)

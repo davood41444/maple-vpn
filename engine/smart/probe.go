@@ -95,18 +95,34 @@ func (s *Smart) ping(parent context.Context, p *path, internet bool) (time.Durat
 		r := <-results
 		if r.err == nil {
 			s.mu.Lock()
-			p.alive, p.rtt, p.seen = true, r.rtt, time.Now()
+			p.alive, p.rtt, p.seen, p.misses = true, r.rtt, time.Now(), 0
 			s.mu.Unlock()
 			return r.rtt, nil
 		}
 		err = r.err
 	}
-	if parent.Err() != context.Canceled { // canceled: nobody waited for the answer
+	if context.Cause(parent) != context.Canceled { // canceled: nobody waited for the answer
 		s.mu.Lock()
 		p.alive, p.seen = false, time.Now()
+		s.miss(p)
 		s.mu.Unlock()
 	}
 	return 0, err
+}
+
+// miss counts tests without an answer. One proves little: on a slow or busy line a good path may need longer than we wait.
+// It counts only when another path did answer, so that a line that was gone does not close anything. Call with s.mu held.
+func (s *Smart) miss(p *path) {
+	if time.Since(p.missAt) < missGap {
+		return
+	}
+	for _, q := range s.paths {
+		if q.alive && time.Since(q.seen) < 10*time.Second {
+			p.misses++
+			p.missAt = time.Now()
+			return
+		}
+	}
 }
 
 // download measures p with n bytes from the responder at its exit; the result is scaled to testBytes.

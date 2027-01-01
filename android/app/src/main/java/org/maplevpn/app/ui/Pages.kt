@@ -146,19 +146,20 @@ fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
             for ((family, members) in families) {
                 val best = members.firstOrNull { it.active } ?: members.filter { it.alive }.maxByOrNull { if (trial == null) 0 else it.speed } ?: members.first()
                 val used = members.any { it.active }
+                val quiet = if (members.all { it.closed }) w.blocked else w.silent
                 Pick(chosen == family, mood, { choose(family) }, {
                     Column(horizontalAlignment = Alignment.End) {
                         val state = when {
                             trial != null && (trial.paths.isEmpty() || members.none { it.alive } && members.any { !it.tested }) -> if (trial.running) w.trying else ""
-                            trial != null -> if (!best.alive) w.blocked else if (best.resting) w.slow else w.ping(best.ping)
+                            trial != null -> if (!best.alive) quiet else if (best.resting) w.slow else w.ping(best.ping)
                             status.phase == Phase.Off -> ""
                             used -> w.inUse
                             chosen == family && !away -> w.trying
-                            !best.alive -> if (status.phase == Phase.On) w.blocked else w.untested
+                            !best.alive -> if (status.phase == Phase.On && members.any { it.tested }) quiet else w.untested
                             best.resting -> w.slow
                             else -> w.ping(best.ping)
                         }
-                        if (state.isNotEmpty()) Say(state, Type.strong, if (used) mood.used else if (best.alive || status.phase != Phase.On && state != w.blocked) mood.soft else mood.alert)
+                        if (state.isNotEmpty()) Say(state, Type.strong, if (used) mood.used else if (state != w.blocked) mood.soft else mood.alert)
                         if (used && best.speed >= 100 || trial != null && best.alive && best.speed > 0) Say(w.fastest(w.speed(best.speed * 1000L)), Type.small, mood.soft)
                     }
                 }) {
@@ -233,7 +234,7 @@ fun ServersPage(onBack: () -> Unit, onAdd: () -> Unit) {
                     val trial = trials[server.link].takeIf { status.phase == Phase.Off }
                     val best = trial?.best
                     if (trial != null) Say(
-                        if (best != null) w.ping(best.ping) else if (trial.running) w.trying else w.blocked,
+                        if (best != null) w.ping(best.ping) else if (trial.running) w.trying else w.silent,
                         Type.strong, if (best != null || trial.running) mood.soft else mood.alert,
                     )
                     if (server.link == busy) CircularProgressIndicator(Modifier.size(20.dp), mood.soft, 2.dp)

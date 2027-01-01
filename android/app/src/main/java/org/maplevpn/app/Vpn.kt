@@ -16,6 +16,8 @@ data class PathInfo(
     val ping: Int, val speed: Int, val resting: Boolean,
     /** It has been tried since the start. */
     val tested: Boolean = true,
+    /** No answer several times in a row. Not [alive] alone only means: no answer last time. */
+    val closed: Boolean = false,
 ) {
     /** The same server reached over another address is the same path to the user. */
     val family get() = tag.substringBefore('~')
@@ -116,7 +118,7 @@ object Vpn {
         val a = o.optJSONArray("paths")
         return List(a?.length() ?: 0) { i ->
             val p = a!!.getJSONObject(i)
-            PathInfo(p.getString("tag"), p.optString("site"), p.optBoolean("alive"), p.optBoolean("active"), p.optInt("ping"), p.optInt("real"), p.optBoolean("rest"), p.optLong("seen") > 0)
+            PathInfo(p.getString("tag"), p.optString("site"), p.optBoolean("alive"), p.optBoolean("active"), p.optInt("ping"), p.optInt("real"), p.optBoolean("rest"), p.optLong("seen") > 0, p.optBoolean("closed"))
         }
     }
 

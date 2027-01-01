@@ -47,6 +47,7 @@
  "paths": "Yollar",
  "pathsHint": "Otomatik modda uygulama kendiliğinden en hızlı yola geçer. Bağlanmadan önce veya sonra birini elle de seçebilirsiniz. Bu seçim, bağlantıyı siz kesene kadar geçerlidir.",
  "inUse": "Kullanılıyor",
+ "silent": "Yanıt yok",
  "blocked": "Engelli",
  "slow": "Yavaş",
  "untested": "Denenmedi",

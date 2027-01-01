@@ -27,7 +27,7 @@ namespace Maple
     class PathInfo
     {
         public string Tag, Site;
-        public bool Alive, Active, Resting, Tested;
+        public bool Alive, Active, Resting, Tested, Closed; // Closed: no answer several times in a row, not only last time
         public long Ping, Real; // Real: KB/s of the fastest real download lately
         public string Family => Tag.Split('~')[0]; // the same server over another address is the same path to the user
     }
@@ -273,7 +273,7 @@ namespace Maple
         static List<PathInfo> PathsOf(Dictionary<string, object> s) => s.List("paths").Select(p => new PathInfo
         {
             Tag = p.Text("tag"), Site = p.Text("site"), Alive = p.Flag("alive"), Active = p.Flag("active"), Resting = p.Flag("rest"),
-            Ping = p.Number("ping"), Real = p.Number("real"), Tested = p.Number("seen") > 0,
+            Ping = p.Number("ping"), Real = p.Number("real"), Tested = p.Number("seen") > 0, Closed = p.Flag("closed"),
         }).ToList();
 
         // ------------------------------------------------------------------------------------------ tests before connecting
@@ -990,8 +990,9 @@ namespace Maple
                     bool mine = chosen == best.Family;
                     Ui.Mark(line, mine);
                     if (mine && !best.Active) missing = !waiting;
+                    string quiet = family.All(p => p.Closed) ? w.Blocked : w.Silent;
                     bool open = trial != null && (trial.Paths.Count == 0 || !best.Alive && family.Any(p => !p.Tested)); // no answer yet
-                    state.Text = open ? trial.Running ? w.Trying : "" : trial != null ? !best.Alive ? w.Blocked : best.Resting ? w.Slow : w.Ping(best.Ping) : phase == Phase.Off ? "" : best.Active ? w.InUse : mine && waiting ? w.Trying : !best.Alive ? phase == Phase.On ? w.Blocked : w.Untested : best.Resting ? w.Slow : w.Ping(best.Ping);
+                    state.Text = open ? trial.Running ? w.Trying : "" : trial != null ? !best.Alive ? quiet : best.Resting ? w.Slow : w.Ping(best.Ping) : phase == Phase.Off ? "" : best.Active ? w.InUse : mine && waiting ? w.Trying : !best.Alive ? phase == Phase.On && family.Any(p => p.Tested) ? quiet : w.Untested : best.Resting ? w.Slow : w.Ping(best.Ping);
                     state.SetResourceReference(TextBlock.ForegroundProperty, best.Active ? "Text" : "Soft");
                     speed.Text = best.Active && best.Real >= 100 || trial != null && best.Alive && best.Real > 0 ? w.Fastest(w.Speed(best.Real * 1000)) : "";
                     speed.Visibility = speed.Text == "" ? Visibility.Collapsed : Visibility.Visible;
@@ -1081,7 +1082,7 @@ namespace Maple
                 foreach (var s in states)
                 {
                     var trial = TrialOf(s.Key);
-                    s.Value.Text = trial == null ? "" : trial.Best != null ? w.Ping(trial.Best.Ping) : trial.Running ? w.Trying : w.Blocked;
+                    s.Value.Text = trial == null ? "" : trial.Best != null ? w.Ping(trial.Best.Ping) : trial.Running ? w.Trying : w.Silent;
                 }
             };
             content.Add(Ui.Button(this, w.AddServer, () => Go(Page.Link), icon: "add").At(0, 6, 0, 0));

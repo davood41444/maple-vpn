@@ -53,11 +53,14 @@ type Options struct {
 }
 
 const (
-	testBytes  = 160_000 // a full comparison
-	checkBytes = 100_000 // a comparison while the user is waiting; must exceed what a choking network lets through first
-	preferPush = 3.0     // seconds added to the paths that are not in the preferred country
-	pinPush    = 1000.0  // the same when the user chose one path: another one is only used while that one is dead
+	testBytes   = 160_000 // a full comparison
+	checkBytes  = 100_000 // a comparison while the user is waiting; must exceed what a choking network lets through first
+	preferPush  = 3.0     // seconds added to the paths that are not in the preferred country
+	closedAfter = 3       // so many tests in a row without an answer: the network does not let this path through
+	pinPush     = 1000.0  // the same when the user chose one path: another one is only used while that one is dead
 )
+
+var missGap = 20 * time.Second // tests that follow each other faster count as one
 
 type path struct {
 	PathOptions
@@ -74,7 +77,9 @@ type path struct {
 	secs     float64       // time for testBytes, 0 = never measured
 	guess    bool          // secs comes from a test that was stopped early
 	seen     time.Time     // last probe result
-	benched  time.Time     // not chosen before this: it went bad recently
+	misses   int           // tests in a row without an answer while another path did answer
+	missAt   time.Time
+	benched  time.Time // not chosen before this: it went bad recently
 	benchFor time.Duration
 	top      float64 // bytes/s of the fastest real download of the last minutes
 	topAt    time.Time
@@ -198,7 +203,7 @@ func (s *Smart) InterfaceUpdated(ctx context.Context) {
 	s.mu.Lock()
 	run := s.run
 	for _, p := range s.paths {
-		p.alive, p.benched, p.benchFor, p.secs = false, time.Time{}, 0, 0
+		p.alive, p.benched, p.benchFor, p.secs, p.misses = false, time.Time{}, 0, 0, 0
 	}
 	s.mon = monitor{total: -1}
 	s.mu.Unlock()

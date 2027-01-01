@@ -87,6 +87,7 @@ class Words private constructor(private val code: String) {
     val pathsHint by Text
     val inUse by Text
     val blocked by Text
+    val silent by Text
     val slow by Text
     val untested by Text
     val testAgain by Text

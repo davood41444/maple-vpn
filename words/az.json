@@ -47,6 +47,7 @@
  "paths": "Yollar",
  "pathsHint": "Avtomatik rejimdə tətbiq özü ən sürətli yola keçir. Qoşulmazdan əvvəl və ya sonra birini özünüz də seçə bilərsiniz. Bu seçim bağlantını özünüz kəsənə qədər qalır.",
  "inUse": "İstifadədə",
+ "silent": "Cavab yoxdur",
  "blocked": "Bağlı",
  "slow": "Yavaş",
  "untested": "Yoxlanmayıb",

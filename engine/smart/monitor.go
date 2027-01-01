@@ -2,6 +2,7 @@ package smart
 
 import (
 	"context"
+	"errors"
 	"math/bits"
 	"sort"
 	"sync/atomic"
@@ -437,7 +438,7 @@ func (s *Smart) compare(ctx context.Context, p *path, why string) {
 			left--
 			if t.err == nil {
 				s.mu.Lock()
-				t.p.alive, t.p.secs, t.p.guess, t.p.seen = true, t.secs, false, time.Now()
+				t.p.alive, t.p.secs, t.p.guess, t.p.seen, t.p.misses = true, t.secs, false, time.Now(), 0
 				if t != own && (best == nil || t.p.cost(prefer) < best.p.cost(prefer)) {
 					best = t
 				}
@@ -555,19 +556,36 @@ func (s *Smart) review(ctx context.Context) {
 	s.rank(ctx, false)
 }
 
-// everyone asks all paths at once and waits until each has answered or time is up.
+var errLate = errors.New("no answer in time")
+
+// everyone asks all paths at once and waits until each has answered or time is up. The first answer tells how slow the
+// line is at the moment: when even the best path takes a second, the others get more time.
 func (s *Smart) everyone(ctx context.Context, limit time.Duration) {
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	done := make(chan struct{}, len(s.paths))
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	done := make(chan time.Duration, len(s.paths))
 	for _, p := range s.paths {
 		go func() {
-			s.ping(ctx, p, false)
-			done <- struct{}{}
+			rtt, _ := s.ping(ctx, p, false)
+			done <- rtt
 		}()
 	}
-	for range s.paths {
-		<-done
+	start, first := time.Now(), true
+	late := time.NewTimer(limit)
+	defer late.Stop()
+	for left := len(s.paths); left > 0; {
+		select {
+		case rtt := <-done:
+			left--
+			if rtt > 0 && first {
+				first = false
+				if more := min(5*rtt+time.Second, measurePing); more > limit {
+					late.Reset(time.Until(start.Add(more)))
+				}
+			}
+		case <-late.C:
+			cancel(errLate)
+		}
 	}
 }
 
@@ -721,7 +739,7 @@ func (s *Smart) trials(ctx context.Context, list []*path, prefer string) bool {
 			}
 			s.mu.Lock()
 			if t.err == nil {
-				t.p.alive, t.p.secs, t.p.guess, t.p.seen, t.p.benchFor = true, t.secs, false, time.Now(), 0
+				t.p.alive, t.p.secs, t.p.guess, t.p.seen, t.p.benchFor, t.p.misses = true, t.secs, false, time.Now(), 0, 0
 				if c := t.p.cost(prefer); best == 0 || c < best {
 					best = c
 				}
