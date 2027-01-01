@@ -1,8 +1,8 @@
 {
-  "en": "Connects faster, above all where the direct ways are blocked, and has one more way to our servers, through Cloudflare. The first page says which protocol is in use and shows the flag of the country the connection goes through. It is only green while the connection really works: while the path changes it is amber.",
-  "fa": "سریع‌تر وصل می‌شود، مخصوصاً جایی که راه‌های مستقیم بسته‌اند، و یک راه تازه به سرورهای خودمان دارد: از طریق Cloudflare. صفحهٔ اول می‌نویسد با چه پروتکلی وصل هستید و پرچم کشوری را که از آن وصل شده‌اید نشان می‌دهد. فقط وقتی سبز است که اتصال واقعاً کار کند؛ هنگام عوض شدن مسیر کهربایی می‌شود.",
-  "az": "Daha sürətli qoşulur, xüsusən birbaşa yolların bağlı olduğu yerlərdə. Serverlərimizə yeni bir yol var: Cloudflare üzərindən. İlk səhifə hansı protokolla qoşulduğunuzu yazır və bağlantının keçdiyi ölkənin bayrağını göstərir. Yalnız bağlantı həqiqətən işləyəndə yaşıl olur; yol dəyişəndə kəhrəba rəngi alır.",
-  "tr": "Daha hızlı bağlanır, özellikle doğrudan yolların kapalı olduğu yerlerde. Sunucularımıza yeni bir yol var: Cloudflare üzerinden. İlk sayfa hangi protokolle bağlı olduğunuzu yazar ve bağlantının geçtiği ülkenin bayrağını gösterir. Yalnızca bağlantı gerçekten çalışırken yeşildir; yol değişirken kehribar olur.",
-  "ru": "Подключается быстрее, особенно там, где прямые пути закрыты. Появился ещё один путь к нашим серверам — через Cloudflare. На первой странице видно, какой протокол используется, и флаг страны, через которую идёт соединение. Она зелёная, только когда соединение действительно работает, а при смене маршрута — янтарная.",
-  "zh": "连接更快，尤其是在直连线路被封锁的地方；并新增一条经由 Cloudflare 通往我们服务器的线路。首页会显示正在使用的协议，以及连接所经国家的国旗。只有连接真正可用时才是绿色，切换线路时为琥珀色。"
+  "en": "This update is important. Please install it now.",
+  "fa": "این به‌روزرسانی مهم است. لطفاً همین حالا نصبش کنید.",
+  "az": "Bu yeniləmə vacibdir. Zəhmət olmasa, indi quraşdırın.",
+  "tr": "Bu güncelleme önemli. Lütfen şimdi yükleyin.",
+  "ru": "Это важное обновление. Пожалуйста, установите его сейчас.",
+  "zh": "这是重要更新，请立即安装。"
 }
