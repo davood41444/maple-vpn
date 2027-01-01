@@ -1,8 +1,8 @@
 {
-  "en": "On a slow line the app waits longer for each path, and only calls a path blocked after several tries.",
-  "fa": "روی اینترنت کند، برنامه برای هر مسیر بیشتر صبر می‌کند و فقط بعد از چند بار جواب ندادن می‌نویسد «بسته».",
-  "az": "Yavaş internetdə tətbiq hər yolu daha çox gözləyir və yalnız bir neçə cəhddən sonra «Bağlı» yazır.",
-  "tr": "Yavaş bağlantıda uygulama her yolu daha uzun bekler ve ancak birkaç denemeden sonra «Engelli» yazar.",
-  "ru": "При медленном интернете приложение дольше ждёт каждый маршрут и пишет «Закрыт» только после нескольких попыток.",
-  "zh": "网速慢时，应用会给每条线路更多时间，多次无响应后才显示“不可用”。"
+  "en": "The app now uses several paths at the same time. Where each path is slowed down separately, pages can open faster.",
+  "fa": "برنامه حالا هم‌زمان از چند مسیر استفاده می‌کند. جایی که هر مسیر را جداگانه کند کرده‌اند، صفحه‌ها می‌توانند سریع‌تر باز شوند.",
+  "az": "Tətbiq indi eyni anda bir neçə yoldan istifadə edir. Hər yol ayrıca yavaşladılan yerdə səhifələr daha tez açıla bilər.",
+  "tr": "Uygulama artık aynı anda birden çok yol kullanıyor. Her yolun ayrı ayrı yavaşlatıldığı yerde sayfalar daha hızlı açılabilir.",
+  "ru": "Приложение теперь использует несколько маршрутов одновременно. Там, где каждый маршрут замедляют отдельно, страницы могут открываться быстрее.",
+  "zh": "应用现在可以同时使用多条线路。在每条线路分别被限速的地方，网页可能打开得更快。"
 }

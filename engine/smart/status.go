@@ -11,6 +11,7 @@ type PathStatus struct {
 	Alive  bool   `json:"alive"`
 	Closed bool   `json:"closed,omitempty"` // no answer several times in a row; without it, not alive only means: no answer last time
 	Active bool   `json:"active,omitempty"`
+	Helps  bool   `json:"helps,omitempty"` // carries connections next to the active path: see spread.go
 	Ping   int    `json:"ping,omitempty"`  // ms
 	Speed  int    `json:"speed,omitempty"` // KB/s in the last test, which is short: good for comparing paths only
 	Real   int    `json:"real,omitempty"`  // KB/s of the fastest real download lately
@@ -46,9 +47,11 @@ func (s *Smart) Status(events bool) Status {
 		st.Path, st.Site, st.Since = s.active.Tag, s.active.Site, s.since.Unix()
 		st.Ping = int(s.active.rtt.Milliseconds())
 	}
+	now := s.ms()
 	for _, p := range s.paths {
 		ps := PathStatus{Tag: p.Tag, Site: p.Site, Alive: p.alive, Closed: !p.alive && p.misses >= closedAfter, Active: p == s.active, Ping: int(p.rtt.Milliseconds()),
 			Rest: time.Now().Before(p.benched), Down: p.rx.Load(), Up: p.tx.Load()}
+		ps.Helps = s.options.Spread && p != s.active && p.lastRx.Load() > 0 && now-p.lastRx.Load() < helpsFor
 		if p.secs > 0 && !p.guess {
 			ps.Speed = int(testBytes / p.secs / 1000)
 		}

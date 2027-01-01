@@ -169,7 +169,11 @@ func (s *Smart) watch(ctx context.Context) {
 	if p == nil {
 		return
 	}
-	m.push(p.rx.Load())
+	m.push(s.total(p))
+	if s.options.Spread {
+		s.learn()
+		s.helpersSilent(now)
+	}
 	if r := m.rate(); m.n >= len(m.window) && (r > p.top || time.Since(p.topAt) > topAge) {
 		p.top, p.topAt = r, time.Now()
 	}
@@ -439,6 +443,7 @@ func (s *Smart) compare(ctx context.Context, p *path, why string) {
 			if t.err == nil {
 				s.mu.Lock()
 				t.p.alive, t.p.secs, t.p.guess, t.p.seen, t.p.misses = true, t.secs, false, time.Now(), 0
+				t.p.measured(testBytes / t.secs)
 				if t != own && (best == nil || t.p.cost(prefer) < best.p.cost(prefer)) {
 					best = t
 				}
@@ -740,6 +745,7 @@ func (s *Smart) trials(ctx context.Context, list []*path, prefer string) bool {
 			s.mu.Lock()
 			if t.err == nil {
 				t.p.alive, t.p.secs, t.p.guess, t.p.seen, t.p.benchFor, t.p.misses = true, t.secs, false, time.Now(), 0, 0
+				t.p.measured(testBytes / t.secs)
 				if c := t.p.cost(prefer); best == 0 || c < best {
 					best = c
 				}
@@ -747,6 +753,7 @@ func (s *Smart) trials(ctx context.Context, list []*path, prefer string) bool {
 				n := float64(max(t.got.Load(), 2_000))
 				t.p.secs = min(max(time.Since(t.start).Seconds()*testBytes/n, best+1, 3), 60)
 				t.p.guess = true
+				t.p.measured(float64(t.got.Load()) / max(time.Since(t.start).Seconds(), 0.1))
 			}
 			s.mu.Unlock()
 		case <-step.C:

@@ -46,6 +46,8 @@ type Options struct {
 	StateFile string        `json:"state_file,omitempty"` // remembers the last good path for Wi-Fi and for mobile data
 	PingHosts []string      `json:"ping_hosts,omitempty"` // public pages without content: is an exit online?
 
+	Spread bool `json:"spread,omitempty"` // use several paths at the same time: see spread.go
+
 	Measure bool `json:"measure,omitempty"` // only Measure is called, no traffic comes: see measure.go
 
 	// Some websites refuse the address of one of our servers. Site -> names that had better leave there.
@@ -81,6 +83,13 @@ type path struct {
 	missAt   time.Time
 	benched  time.Time // not chosen before this: it went bad recently
 	benchFor time.Duration
+	away     time.Time // does not help the active path before this
+	awayFor  time.Duration
+	pace     float64 // bytes/s it can carry, as far as known
+	live     float64 // bytes/s right now
+	tickRx   int64
+	crawls   int     // ticks in a row in which it was far too slow for a helper
+	opening  int     // connections that were given to it and are not open yet
 	top      float64 // bytes/s of the fastest real download of the last minutes
 	topAt    time.Time
 }
@@ -204,6 +213,7 @@ func (s *Smart) InterfaceUpdated(ctx context.Context) {
 	run := s.run
 	for _, p := range s.paths {
 		p.alive, p.benched, p.benchFor, p.secs, p.misses = false, time.Time{}, 0, 0, 0
+		p.away, p.awayFor, p.pace = time.Time{}, 0, 0
 	}
 	s.mon = monitor{total: -1}
 	s.mu.Unlock()
@@ -315,6 +325,8 @@ func (s *Smart) DialContext(ctx context.Context, network string, destination M.S
 		}
 		return s.track(conn, p, destination, true, nil), nil
 	}
+	p, opened := s.share(p)
+	defer opened()
 	return s.dialTCP(ctx, p, network, destination)
 }
 
@@ -384,6 +396,11 @@ func (s *Smart) dialTCP(ctx context.Context, p *path, network string, destinatio
 			}
 			if r.p == p {
 				s.failed(p, alias(destination), s.ms())
+				if s.options.Spread {
+					s.mu.Lock()
+					s.dismiss(p)
+					s.mu.Unlock()
+				}
 			}
 			if next() {
 				pending++
@@ -436,7 +453,7 @@ func (s *Smart) use(p *path, why string, cut bool, oldRate, newRate int) {
 	var closers []io.Closer
 	if cut {
 		for t := range s.conns {
-			if t.p != p {
+			if t.p == old || t.p != p && !s.options.Spread {
 				closers = append(closers, t.closer)
 			}
 		}

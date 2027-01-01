@@ -154,6 +154,7 @@ fun PathsPage(status: Status, onServers: () -> Unit, onBack: () -> Unit) {
                             trial != null -> if (!best.alive) quiet else if (best.resting) w.slow else w.ping(best.ping)
                             status.phase == Phase.Off -> ""
                             used -> w.inUse
+                            members.any { it.helps } -> w.helping
                             chosen == family && !away -> w.trying
                             !best.alive -> if (status.phase == Phase.On && members.any { it.tested }) quiet else w.untested
                             best.resting -> w.slow

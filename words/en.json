@@ -48,6 +48,7 @@
  "pathsHint": "On Automatic the app moves to the fastest path by itself. You can also choose one by hand, before or after connecting. That choice lasts until you disconnect.",
  "inUse": "In use",
  "silent": "No answer",
+ "helping": "Helping",
  "blocked": "Blocked",
  "slow": "Slow",
  "untested": "Not tested",
